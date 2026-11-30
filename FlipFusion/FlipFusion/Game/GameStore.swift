@@ -813,9 +813,9 @@ final class GameStore {
             }
             lastWorldSkin = skin.id
             worldEvent += 1
-            if lastLoot.opened == nil {
-                lastLoot.opened = "New world! The " + skin.name + " theme is yours"
-            }
+            // The guardian of the world just finished is calm again, and says so.
+            let calmed = Self.boss(forStage: stage - 1)
+            lastLoot.opened = calmed.title + ": " + Self.guardianThanks(calmed) + " The " + skin.name + " theme is yours!"
         }
         stageEvent += 1
         defaults.set(stage, forKey: Key.stage)
@@ -1614,6 +1614,41 @@ final class GameStore {
         case .bite: return "Boss: the " + critter.title + " bites holes in the board"
         case .steal: return "Boss: the " + critter.title + " steals tiles and boosters"
         case .stomp: return "Boss: the " + critter.title + " drops boulders on the board"
+        }
+    }
+
+    /// What a guardian says as its fight begins. None of them is wicked: each was
+    /// knocked off balance when the Core broke, and is holding on to its pieces.
+    nonisolated static func guardianLine(_ critter: Critter) -> String {
+        switch critter {
+        case .robot: return "ALERT! The city lights are failing. Hand over those pieces!"
+        case .crab: return "Snip snap! The sun will not set right. Stay back!"
+        case .shark: return "The reef is going dark. These pieces are MINE!"
+        case .gummy: return "Everything is melting! I need those pieces!"
+        case .monkey: return "Shiny! Shiny things keep the jungle bright!"
+        case .dragon: return "My mountain is going cold. Give them here!"
+        case .trex: return "The ground will not stop shaking. ROAR!"
+        case .yeti: return "The ice is cracking. Leave me be!"
+        case .mole: return "My tunnels are caving in. Out of my way!"
+        case .pinata: return "The music stopped! Who took the lights?"
+        case .ufo: return "I must get this last shard home..."
+        }
+    }
+
+    /// What a guardian says once it is calm again.
+    nonisolated static func guardianThanks(_ critter: Critter) -> String {
+        switch critter {
+        case .robot: return "Systems calm. Thank you, little spark."
+        case .crab: return "The sun sets true again. Thank you!"
+        case .shark: return "The reef glows again. Swim on, friend."
+        case .gummy: return "All set and sweet again. Thank you!"
+        case .monkey: return "The jungle is bright! Take your shinies back."
+        case .dragon: return "My mountain is warm again. Fly well."
+        case .trex: return "The ground is still. Thank you, tiny one."
+        case .yeti: return "The ice holds. You are welcome here."
+        case .mole: return "My tunnels are safe. Dig on, friend!"
+        case .pinata: return "The party is back on. Thank you!"
+        case .ufo: return "The Core is whole. We are home."
         }
     }
 

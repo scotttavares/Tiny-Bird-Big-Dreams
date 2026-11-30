@@ -532,7 +532,24 @@ struct StageMapView: View {
         .accessibilityLabel(Text("World \(world + 1), " + Self.name(ofWorld: world)))
     }
 
+    /// The marker on the map: Flip, the spark the player is helping. A plain pin
+    /// stands in when Flip's picture is not in the app.
+    @ViewBuilder
     private var pin: some View {
+        if ObstacleArt.has("hero-flip") {
+            Image("hero-flip")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 62, height: 62)
+                .shadow(color: Color(hex: 0xFFE26A, opacity: 0.9), radius: 10)
+                .shadow(color: Color.black.opacity(0.45), radius: 4, y: 4)
+                .accessibilityHidden(true)
+        } else {
+            plainPin
+        }
+    }
+
+    private var plainPin: some View {
         ZStack {
             Image(systemName: "arrowtriangle.down.fill")
                 .font(.system(size: 18, weight: .black))

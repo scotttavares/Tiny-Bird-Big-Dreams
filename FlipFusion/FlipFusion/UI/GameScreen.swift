@@ -33,6 +33,12 @@ struct GameScreen: View {
     /// The lesson of the first game's tutorial being shown, or nil when it is not on.
     @State private var tutorialStep: Int?
     @AppStorage(Tutorial.key) private var tutorialDone = false
+    /// The opening story, shown once to a new player before the first stage.
+    @AppStorage(Story.key) private var storySeen = false
+    @State private var showStory = false
+    /// What a boss is saying as its stage starts, or nil when none is speaking.
+    @State private var guardianWords: String?
+    @State private var guardianID = 0
     /// The theme of a world just reached, put on as its first stage starts.
     @State private var worldSkin: String?
     @State private var showShop = false
@@ -111,7 +117,7 @@ struct GameScreen: View {
             DragGesture(minimumDistance: 16)
                 .onEnded { value in
                     // The daily chest is open over the game: no swipes under it.
-                    if showDaily { return }
+                    if showDaily || showStory { return }
                     let move = value.translation
                     let dir: Direction
                     if abs(move.width) > abs(move.height) {
@@ -271,19 +277,50 @@ struct GameScreen: View {
                 // The first stages teach the game as it is played: no page of rules first.
                 seenHelp = true
                 GameCenter.shared.signIn()
-                // Anyone past the first stage has no need of the tutorial.
+                // Anyone past the first stage has no need of the story or the tutorial.
                 if store.stage > 1 {
                     tutorialDone = true
+                    storySeen = true
                 }
-                if !tutorialDone, store.hasStages, !store.isGameOver {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
-                        tutorialStep = 0
+                if !storySeen {
+                    showStory = true
+                } else {
+                    beginPlay()
+                }
+            }
+        }
+        .overlay {
+            if showStory {
+                StoryIntro {
+                    storySeen = true
+                    withAnimation(.easeOut(duration: 0.35)) {
+                        showStory = false
                     }
-                } else if store.stage > 1, store.isDailyReady() {
-                    showDaily = true
-                } else if store.hasStages, !store.isGameOver {
-                    show(startWords, seconds: 3.2)
+                    beginPlay()
                 }
+                .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let guardianWords {
+                GuardianBubble(critter: store.boss, words: guardianWords) {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        self.guardianWords = nil
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 52)
+            }
+        }
+        .task(id: guardianID) {
+            guard guardianWords != nil else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(4500))
+            } catch {
+                return
+            }
+            withAnimation(.easeOut(duration: 0.25)) {
+                guardianWords = nil
             }
         }
         .overlay {
@@ -375,7 +412,7 @@ struct GameScreen: View {
                 skinID = entered
             }
             if !isOver, store.hasStages, tutorialStep == nil {
-                show(startWords, seconds: 3)
+                announceStage()
             }
             if isOver {
                 endTutorial()
@@ -801,6 +838,34 @@ struct GameScreen: View {
             words += "\n\(store.stageStreak) wins in a row: free bomb!"
         }
         return words
+    }
+
+    /// What happens once the opening is out of the way: the tutorial for a new
+    /// player, otherwise the daily chest or the stage's goal.
+    private func beginPlay() {
+        if !tutorialDone, store.hasStages, !store.isGameOver {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+                tutorialStep = 0
+            }
+        } else if store.stage > 1, store.isDailyReady() {
+            showDaily = true
+        } else if store.hasStages, !store.isGameOver {
+            announceStage()
+        }
+    }
+
+    /// Says what the stage asks for as it starts. A boss stage is introduced by
+    /// the boss itself.
+    private func announceStage() {
+        if store.isBossGame {
+            sounds.play(.roar, volume: 0.6)
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+                guardianWords = GameStore.guardianLine(store.boss)
+            }
+            guardianID += 1
+        } else {
+            show(startWords, seconds: 3)
+        }
     }
 
     private func tutorialTo(_ step: Int) {

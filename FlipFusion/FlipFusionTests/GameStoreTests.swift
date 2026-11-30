@@ -724,6 +724,8 @@ struct GameStoreTests {
         #expect(store.owns(sunset))
         #expect(store.worldEvent == 1)
         #expect(store.lastWorldSkin == "sunset")
+        // The first world's guardian, the robot, says its thanks.
+        #expect(store.lastLoot.opened?.contains(GameStore.guardianThanks(.robot)) == true)
         // A player already deep in the map has every theme on the way.
         defaults.set(17, forKey: "ff.stage")
         let later = GameStore(defaults: defaults, animated: false)
