@@ -16,12 +16,14 @@
   }
   var trackOnce = function (t, v) { var k = t + v; if (once[k]) return; once[k] = 1; track(t, v); };
 
-  /* ---------- greeting: by the visitor's own clock (their device's time zone) ---------- */
+  /* ---------- greeting + hero sky: by the visitor's own clock (their device's time zone) ---------- */
+  var localH = (function () { var d = new Date(), h = d.getHours() + d.getMinutes() / 60; return h < 5 ? 24 : h; })();
   (function () {
-    var g = $("#greet"); if (!g) return;
-    var h = new Date().getHours();
-    g.textContent = h >= 5 && h < 12 ? "Good morning ☀" : h >= 12 && h < 17 ? "Good afternoon ☀" : "Good evening ☾";
-    g.hidden = false;
+    var g = $("#greet"), hero = $(".hero"); if (!hero) return;
+    hero.dataset.h = localH.toFixed(2);
+    hero.dataset.l = localH < 12 ? "Morning" : localH < 17 ? "Afternoon" : localH < 21 ? "Evening" : "Night";
+    hero.classList.toggle("dark", localH >= 19 || localH < 5);
+    if (g) { g.textContent = localH < 12 ? "Good morning ☀" : localH < 17 ? "Good afternoon ☀" : "Good evening ☾"; g.hidden = false; }
   })();
 
   /* ---------- sound: removed from the page; noise() and tone() stay silent ---------- */
@@ -85,6 +87,7 @@
     while (i < secs.length - 1 && mid > secs[i + 1].offsetTop) i++;
     var a = secs[i], b = secs[i + 1] || a;
     var t = b === a ? 0 : Math.min(1, Math.max(0, (mid - a.offsetTop) / (b.offsetTop - a.offsetTop)));
+    if (a.classList.contains("hero")) t = t * t * t; // hold the visitor's own sky over the hero, then ease into the morning
     // h blends between sections for the sky; the clock shows the section's own time (its photo's time stamp)
     var tm = a.querySelector(".time");
     return { h: +a.dataset.h + (+b.dataset.h - +a.dataset.h) * t, at: +a.dataset.h, txt: tm ? tm.textContent.trim() : "", l: a.dataset.l };
@@ -115,13 +118,20 @@
   }
 
   /* ---------- the bird you fly ---------- */
-  var bird = $("#bird"), mx = innerWidth * .5, my = innerHeight * .72, bx = mx, by = my, lastX = bx, landed = false;
+  // Over the hero the bird *is* the logo (it sits docked on the header icon). Scroll on and it
+  // lifts off and follows your mouse (or flies its own path on touch); at the studio it perches
+  // on the night tree's long branch.
+  var bird = $("#bird"), logoImg = $("#logo .mark"), mx = innerWidth * .5, my = innerHeight * .72, landed = false, tapT = -1e9, docked = true;
+  var lr0 = logoImg ? logoImg.getBoundingClientRect() : { left: 20, top: 20, width: 36, height: 36 };
+  var bx = lr0.left + lr0.width / 2, by = lr0.top + lr0.height / 2 + 12, lastX = bx;
   addEventListener("pointermove", function (e) { if (e.pointerType === "mouse") { mx = e.clientX; my = e.clientY; } });
   // The bird follows the mouse, so it must never block a click: it's pointer-events:none and
   // links/buttons under it get the click. A tap on the bird over empty sky still counts for the egg.
   addEventListener("pointerdown", function (e) {
     if (e.target.closest("a,button,input,textarea,select,label,.toy,.chips,.egg-card,.sheet")) return;
+    tapT = e.timeStamp;
     var r = bird.getBoundingClientRect();
+    if (docked) { mx = e.clientX; my = e.clientY; return; }
     if (e.clientX >= r.left - 20 && e.clientX <= r.right + 20 && e.clientY >= r.top - 20 && e.clientY <= r.bottom + 30) { flap(); eggTap(); return; }
     mx = e.clientX; my = e.clientY; flap();
   });
@@ -137,9 +147,44 @@
     }
   }
 
+  /* ---------- cool bird facts: a new one every time the egg opens, no repeats until you've seen them all ---------- */
+  var FACTS = [
+    ["hummingbird.jpg", "A ruby-throated hummingbird hovering over the sea at sunrise", "Tiny bird. Big trip.", "The ruby-throated hummingbird weighs about 3 grams, about as much as a penny, and every autumn it flies roughly 500 miles across the Gulf of Mexico without stopping. Tiny bird, big dreams."],
+    ["facts/tern.jpg", "An Arctic tern flying over an icy polar sea", "Chasing the sun.", "The Arctic tern flies from the Arctic to the Antarctic and back every year, around 70,000 km (44,000 miles). Over a lifetime that adds up to about three trips to the Moon and back. Small wings, big world."],
+    ["facts/godwit.jpg", "A bar-tailed godwit flying low over the ocean at dawn", "Eleven days, no stops.", "In 2022 a five-month-old bar-tailed godwit flew about 13,560 km (8,435 miles) from Alaska to Tasmania without landing once, the longest non-stop bird flight on record. No food, no water, no rest. Tiny bird, big dreams."],
+    ["facts/bee-hummingbird.jpg", "A bee hummingbird on a thin twig beside a hibiscus flower", "The world's smallest bird.", "Cuba's bee hummingbird is about 5 to 6 cm long and weighs under 2 grams, lighter than a dime. Its nest is about the size of a bottle cap. Tiny, and still a whole bird."],
+    ["facts/blackpoll.jpg", "A blackpoll warbler on a spruce branch at sunrise", "A songbird crosses an ocean.", "Each autumn the blackpoll warbler, about 12 grams, flies non-stop out over the Atlantic from the northeastern US towards South America: up to 2,770 km (1,720 miles) in about three days. Tiny bird, big dreams."],
+    ["facts/swift.jpg", "A common swift gliding across a big evening sky", "Ten months in the air.", "Common swifts can stay airborne for around ten months at a time, eating and drinking on the wing, and are thought to nap up there too. Some barely touch down between leaving the nest and coming back to breed."],
+    ["facts/nutcracker.jpg", "A Clark's nutcracker holding a pine seed on a snowy pine", "A memory for thousands of spots.", "A Clark's nutcracker can bury tens of thousands of pine seeds in one autumn, spread across thousands of tiny caches, and find many of them again months later, even under snow. Small head, big plans."],
+    ["facts/chickadee.jpg", "A black-capped chickadee on a snowy branch", "A brain that grows for winter.", "Black-capped chickadees hide food in thousands of places. Each autumn their brains add new neurons in the area that handles spatial memory, just in time to remember where it all went."],
+    ["facts/nest.jpg", "A tiny hummingbird nest on a branch with two small white eggs", "A nest that grows with you.", "Many hummingbirds build a walnut-sized nest bound with spider silk. The silk stretches as the chicks grow, so the nest grows with them. The eggs are about the size of a jelly bean. Tiny home, big dreams."],
+    ["facts/robin.jpg", "A European robin on a branch under a starry twilight sky", "A compass in its eyes.", "European robins can sense Earth's magnetic field and use it to find their way on night-time migrations. Scientists think the sense works through light-sensitive molecules in their eyes."],
+    ["facts/rufous.jpg", "A rufous hummingbird hovering by red flowers in a meadow", "The longest trip, for its size.", "The rufous hummingbird is about 8 cm long, yet it migrates up to roughly 6,300 km (3,900 miles) each way between Alaska and Mexico. Measured in body lengths, that's one of the longest migrations of any bird. Tiny bird, big dreams."],
+    ["facts/goldcrest.jpg", "A goldcrest with its gold crown stripe on a pine twig", "The woodcock pilot.", "The goldcrest, one of Europe's smallest birds at 5 to 6 grams, crosses the North Sea every autumn. People once thought it couldn't possibly fly that far and must hitch a ride on a woodcock's back. It flies itself."],
+    ["facts/hover.jpg", "A ruby-throated hummingbird hovering beside a flower, wings blurred", "Reverse gear.", "Hummingbirds are the only birds that can keep flying backwards. Their wings rotate at the shoulder and trace a figure-eight, so they make lift on the upstroke as well as the downstroke."]
+  ];
+  function nextFact() {
+    var bag = null;
+    try { bag = JSON.parse(localStorage.getItem("tb_facts") || "null"); } catch (e) { bag = nextFact.mem; } // storage blocked: remember in memory
+    if (!Array.isArray(bag) || !bag.length || bag.some(function (i) { return !(i >= 0 && i < FACTS.length); })) {
+      bag = FACTS.map(function (_, i) { return i; });
+      for (var i = bag.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = bag[i]; bag[i] = bag[j]; bag[j] = t; }
+      if (nextFact.last != null && bag[0] === nextFact.last) bag.push(bag.shift()); // no back-to-back repeat across rounds
+    }
+    var n = bag.shift(); nextFact.last = n;
+    try { localStorage.setItem("tb_facts", JSON.stringify(bag)); } catch (e) { /* in-memory only */ }
+    nextFact.mem = bag;
+    return FACTS[n];
+  }
+  function showFact() {
+    var f = nextFact(), img = $("#eggCard img");
+    img.src = "/assets/home/" + f[0]; img.alt = f[1]; $("#eggTitle").textContent = f[2]; $("#eggCard .b p").textContent = f[3];
+  }
+
   /* ---------- easter egg: tap the bird 5 times ---------- */
   var eggCard = $("#eggCard"), taps = [];
   function openEgg() {
+    showFact();
     eggCard.classList.add("open"); eggCard.setAttribute("aria-hidden", "false");
     bird.classList.add("loop"); setTimeout(function () { bird.classList.remove("loop"); }, 1000);
     [523, 659, 784, 1047].forEach(function (f, i) { setTimeout(function () { tone(f, .18, .08); }, i * 110); });
@@ -171,18 +216,34 @@
     }
     if (!RM) {
       var nr = nest.getBoundingClientRect(), near = nr.top < innerHeight * .7 && nr.bottom > 60;
-      var tx = mx, ty = my; if (near) { tx = nr.left + nr.width * .5; ty = nr.top + nr.height * .55; }
+      var home = scrollY < innerHeight * .35, tx = mx, ty = my;
+      if (TOUCH && t - tapT > 2500) { // no mouse: a lazy loop down the right side as you scroll
+        tx = innerWidth * .78 + Math.sin(scrollY / 260) * innerWidth * .1; ty = innerHeight * .32 + Math.cos(scrollY / 340) * innerHeight * .1;
+      }
+      if (home && logoImg) { var lr = logoImg.getBoundingClientRect(); tx = lr.left + lr.width / 2; ty = lr.top + lr.height / 2 + 12; near = false; }
+      else if (near) { tx = nr.left + nr.width * .5; ty = nr.top + nr.height * .55; }
       if (near !== landed) { landed = near; bird.classList.toggle("landed", near); if (near) tone(660, .2); }
-      bx += (tx - bx) * .1; by += (ty - by) * .1 + (landed ? 0 : Math.sin(t / 260) * .5);
+      bx += (tx - bx) * .1; by += (ty - by) * .1 + (landed || home ? 0 : Math.sin(t / 260) * .5);
+      var dd = Math.hypot(tx - bx, ty - by), k2 = home ? Math.min(1, dd / 90) : 1; docked = home && dd < 30;
+      bird.style.opacity = k2.toFixed(2);
+      if (logoImg) logoImg.style.opacity = (1 - k2).toFixed(2); // only ever one bird: the logo empties while it's away
       var vx = bx - lastX; lastX = bx;
       var face = vx < -.3 ? 1 : vx > .3 ? -1 : (+bird.dataset.f || 1); bird.dataset.f = face;
-      bird.style.transform = "translate(" + (bx - 28) + "px," + (by - 40) + "px) scaleX(" + face + ") rotate(" + Math.max(-25, Math.min(25, -vx * face * 1.6)) + "deg)";
+      bird.style.transform = "translate(" + (bx - 28) + "px," + (by - 40) + "px) scale(" + (.78 + .22 * k2).toFixed(3) + ") scaleX(" + face + ") rotate(" + Math.max(-25, Math.min(25, -vx * face * 1.6)) + "deg)";
       for (var j = 0; j < sceneImgs.length; j++) {
         var r = sceneImgs[j].parentNode.getBoundingClientRect();
         if (r.bottom > 0 && r.top < innerHeight) sceneImgs[j].style.setProperty("--py", ((r.top + r.height / 2 - innerHeight / 2) * -.05) + "px");
       }
     }
     if (!RM && !document.hidden) requestAnimationFrame(loop); else looping = false;
+  }
+  if (RM && nest) { // reduced motion: the bird doesn't fly; it is simply sitting on the branch
+    var team = $(".team"), still = document.createElement("span"); still.className = "perched"; still.setAttribute("aria-hidden", "true");
+    still.innerHTML = bird.innerHTML; team.appendChild(still);
+    var place = function () { var tr = team.getBoundingClientRect(), r = nest.getBoundingClientRect(); still.style.left = (r.left - tr.left + r.width / 2 - 28) + "px"; still.style.top = (r.top - tr.top + r.height * .55 - 40) + "px"; };
+    place(); addEventListener("resize", place); addEventListener("load", place);
+    var logoMark = $("#logo .mark"), sync = function () { var r = nest.getBoundingClientRect(); if (logoMark) logoMark.style.opacity = r.top < innerHeight && r.bottom > 0 ? "0" : "1"; };
+    addEventListener("scroll", sync, { passive: true }); sync(); // reduced motion: one bird, either in the logo or on the branch
   }
   var looping = true;
   requestAnimationFrame(loop);
