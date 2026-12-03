@@ -504,13 +504,27 @@ final class GameCenter {
         queued = nil
         matchmaker?.dismiss(animated: true)
         matchmaker = nil
-        dropMatch()
+        // User, 2026-12-03: "I went awol but the ipad is still doing the countdown". The page sends its last word (Go AWOL's
+        // forfeit, a host's hand-over) just before asking to leave, and disconnecting at once threw that message away, so
+        // the other phone only saw a drop and waited out its 60 s. The match now stays open a moment so it gets there.
+        dropMatch(after: GameCenter.leaveGrace)
     }
 
-    private func dropMatch() {
+    /// How long a match the page left on purpose stays connected, so the messages sent just before still arrive.
+    static let leaveGrace: Duration = .milliseconds(1500)
+
+    private func dropMatch(after grace: Duration? = nil) {
         if let old = match {
             old.delegate = nil
-            old.disconnect()
+            if let grace {
+                let carried = Carry(value: old)
+                Task { @MainActor in
+                    try? await Task.sleep(for: grace)
+                    carried.value.disconnect()
+                }
+            } else {
+                old.disconnect()
+            }
             retired.append(old) // not freed yet: GameKit may still be finishing with it
             if retired.count > 4 { retired.removeFirst(retired.count - 4) }
         }
