@@ -203,7 +203,11 @@ final class GameCenter {
     private var pageKnowsAuth = false
     /// host / invite waiting for sign-in to finish.
     private var queued: GameBridge.GameCenterOp?
-    private var match: GKMatch?
+    private var match: GKMatch? {
+        // User, 2026-12-03: after the phone went to sleep mid-battle, the match was gone (GameKit drops a match when the app
+        // leaves the screen) and the other phone could only wait out its 60 s. While in a match, the screen stays on.
+        didSet { UIApplication.shared.isIdleTimerDisabled = match != nil }
+    }
     /// Matches this phone has let go of, kept alive a while. GameKit keeps working on a match after it's disconnected (crash,
     /// 1.1 (59), 2026-11-26: -[GKMatch conditionallyReinvitePlayer:sessionToken:] ran on a match already freed, a moment
     /// after this phone let it go), so a dropped match is never freed straight away. A few at most.
