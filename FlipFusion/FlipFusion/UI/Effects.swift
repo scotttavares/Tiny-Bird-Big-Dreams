@@ -39,10 +39,20 @@ struct TimerRing: View {
                     .font(.system(size: 19 * scale, weight: .heavy))
                     .foregroundStyle(Color.white)
             } else {
-                Text(String(format: "%d:%02d", whole / 60, whole % 60))
-                    .font(.system(size: 15 * scale, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(isLow ? tint : Color.white)
+                // The clock waits after the menu, the map or a trip out of the app,
+                // until the next swipe. A pause mark says so, so it never looks stuck.
+                let isWaiting = !store.isTimerRunning && !store.isGameOver && left < GameStore.roundSeconds
+                VStack(spacing: 0) {
+                    if isWaiting {
+                        Image(systemName: "pause.fill")
+                            .font(.system(size: 9 * scale, weight: .black))
+                            .foregroundStyle(Theme.counter)
+                    }
+                    Text(String(format: "%d:%02d", whole / 60, whole % 60))
+                        .font(.system(size: (isWaiting ? 13 : 15) * scale, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(isLow ? tint : (isWaiting ? Theme.counter : Color.white))
+                }
             }
         }
         .frame(width: 54 * scale, height: 54 * scale)
