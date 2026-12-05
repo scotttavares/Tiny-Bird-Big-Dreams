@@ -3082,6 +3082,7 @@ function drawPilgrimHat(c, hx, hy, hr, ink, seed = 1) {
 // draw each army the same way. Only in Drumstick; the intro and the menus have no costumes.
 const DRUMSTICK_SIDES = {pilgrim: "Pilgrims", turkey: "Turkey Troopers"};
 const drumstickOn = () => !!(opts && opts.campaign === "drumstick");
+const walkersOn = () => !!(opts && (opts.campaign === "drumstick" || opts.campaign === "mistletoe")); // turkeys, or Mistletoe's reindeer
 const drumstickSide = army => army === 1 ? "turkey" : "pilgrim";
 const sideName = army => DRUMSTICK_SIDES[drumstickSide(army)];
 const winnerName = army => drumstickSide(army) === "turkey" ? "Turkeys" : sideName(army); // end titles: "Pilgrims win!" / "Turkeys win!"
@@ -3435,18 +3436,21 @@ function turkeyScares(pi, x, y, now = performance.now(), rand = Math.random, lis
   return out;
 }
 function applyTurkeyScares(scares, list = turkeys) {
-  (scares || []).forEach(c => { const tk = list[c.i]; if (!tk) return; tk.x0 = c.x0; tk.t0 = c.t0; tk.speed = c.speed; tk.panic = true; sound("gobble"); });
+  (scares || []).forEach(c => { const tk = list[c.i]; if (!tk) return; tk.x0 = c.x0; tk.t0 = c.t0; tk.speed = c.speed; tk.panic = true; sound(walkerSound()); });
 }
+const walkerSound = () => mistletoeOn() ? "jingle" : "gobble";
+// Mistletoe: a reindeer whose nose got lit prances off the page and is gone after LIT_MS (turkeys stay as roasts).
+const LIT_MS = 1500, litGone = (tk, now = performance.now()) => tk.cooked && tk.litAt != null && now - tk.litAt > LIT_MS;
 function clearTurkeys() { turkeys = []; nextTurkeyAt = 0; if (turkeyTimer) { clearInterval(turkeyTimer); turkeyTimer = null; } }
 function stopTurkeys() { if (turkeyTimer) { clearInterval(turkeyTimer); turkeyTimer = null; } turkeys = turkeys.filter(t => t.cooked); }
 function startTurkeys() {
   clearTurkeys();
-  if (!opts || (opts.campaign !== "drumstick" && !snowingOn())) return; // walkers, or Mistletoe's falling snow, keep the page moving
+  if (!opts || (!walkersOn() && !snowingOn())) return; // walkers, or Mistletoe's falling snow, keep the page moving
   turkeyTimer = setInterval(() => { tickTurkeys(); if (TURKEY_PHASES.includes(phase) && (snowingOn() || turkeys.some(t => !t.cooked))) animateFor(400); }, 200);
 }
 function tickTurkeys(now = performance.now()) {
-  if (!opts || opts.campaign !== "drumstick" || opts.online) return; // online: planned per turn from the seed (onlineTurkeys)
-  turkeys = turkeys.filter(tk => { if (tk.cooked) return true; const q = turkeyPos(tk, now); return q.x > -40 && q.x < W + 40; });
+  if (!opts || !walkersOn() || opts.online) return; // online: planned per turn from the seed (onlineTurkeys)
+  turkeys = turkeys.filter(tk => { if (tk.cooked) return !litGone(tk, now); const q = turkeyPos(tk, now); return q.x > -40 && q.x < W + 40; });
   if (phase !== "aim") return;
   if (!nextTurkeyAt) nextTurkeyAt = now + between(3000, 7000);
   if (now < nextTurkeyAt || turkeys.filter(t => !t.cooked).length >= TURKEY_MAX) return;
@@ -3456,10 +3460,11 @@ function tickTurkeys(now = performance.now()) {
   for (let k = 0; k < 20 && T.some(f => { const q = footprint(f) || {y: -999, r: 0}; return Math.abs(q.y - y) < q.r + 16; }); k++) y = between(70, H - 70);
   const dir = Math.random() < .5 ? 1 : -1;
   turkeys.push({id: now, y, dir, speed: between(18, 28), x0: dir === 1 ? -30 : W + 30, t0: now, cooked: null});
-  if (Math.abs(now - performance.now()) < 1000 && Math.random() < .6) sound("gobble");
+  if (Math.abs(now - performance.now()) < 1000 && Math.random() < .6) sound(walkerSound());
 }
 // A crayon turkey, side on, walking: fan tail, round body, red wattle, scissor legs.
 function drawTurkey(c, x, y, dir, now = performance.now()) {
+  if (mistletoeOn()) return drawReindeer(c, x, y, dir, now);
   const step = Math.sin(now / 110) * 3;
   c.save(); c.translate(x, y); c.scale(dir, 1); c.lineCap = c.lineJoin = "round";
   ["#b8452a", "#e3a12f", "#d9622b", "#7a4a1d", "#e3a12f"].forEach((col, i) => { // the tail fan
@@ -3495,11 +3500,39 @@ function drawRoast(c, x, y) {
   c.restore();
 }
 // Walking turkeys go on the live page; roasts are drawn by drawHalf so they also show on the end-of-war pages.
+// Mistletoe's lit reindeer prance off here too, for LIT_MS, and are then gone.
 function drawTurkeys(c, pi) {
-  if (!opts || opts.campaign !== "drumstick" || !TURKEY_PHASES.includes(phase)) return;
+  if (!opts || !walkersOn() || !TURKEY_PHASES.includes(phase)) return;
   const now = performance.now();
-  turkeys.forEach(tk => { if (tk.cooked) return; const q = onPage(pi, turkeyPos(tk, now)); drawTurkey(c, q.x, q.y, pi === 1 ? -tk.dir : tk.dir, now); });
+  turkeys.forEach(tk => {
+    const d = pi === 1 ? -tk.dir : tk.dir;
+    if (tk.cooked) { if (mistletoeOn() && tk.litAt != null && !litGone(tk, now)) { const q = onPage(pi, tk.cooked), e = (now - tk.litAt) / 1000;
+      drawLitReindeer(c, q.x + d * e * 260, q.y - Math.abs(Math.sin(e * 9)) * 14, d, now); } return; }
+    const q = onPage(pi, turkeyPos(tk, now)); drawTurkey(c, q.x, q.y, d, now); });
 }
+// Operation Mistletoe: a crayon reindeer, side on, trotting: brown body, branching antlers, little white tail.
+function drawReindeer(c, x, y, dir, now = performance.now(), lit = false) {
+  const step = Math.sin(now / 95) * 3.2;
+  c.save(); c.translate(x, y); c.scale(dir, 1); c.lineCap = c.lineJoin = "round";
+  c.strokeStyle = "#5a3a1c"; c.lineWidth = 1.8; // legs, trotting
+  c.beginPath(); c.moveTo(-6, 4); c.lineTo(-8 + step, 13); c.moveTo(-3, 4); c.lineTo(-1 - step, 13);
+  c.moveTo(5, 4); c.lineTo(3 - step, 13); c.moveTo(8, 4); c.lineTo(10 + step, 13); c.stroke();
+  c.fillStyle = "#9a6232"; c.strokeStyle = "#5a3a1c"; c.lineWidth = 1.4;
+  c.beginPath(); c.ellipse(0, 0, 11, 6.5, 0, 0, 7); c.fill(); c.stroke(); // body
+  c.fillStyle = "#f4efe4"; c.beginPath(); c.arc(-11, -2, 2.4, 0, 7); c.fill(); // tail
+  c.beginPath(); c.moveTo(8, -3); c.lineTo(12, -10); c.lineWidth = 4.2; c.strokeStyle = "#9a6232"; c.stroke(); // neck
+  c.fillStyle = "#9a6232"; c.strokeStyle = "#5a3a1c"; c.lineWidth = 1.2;
+  c.beginPath(); c.ellipse(15, -12, 5, 3.4, .25, 0, 7); c.fill(); c.stroke(); // head
+  c.strokeStyle = "#6b4a24"; c.lineWidth = 1.5; // antlers
+  c.beginPath(); c.moveTo(12, -15); c.lineTo(9, -24); c.moveTo(10.5, -20); c.lineTo(6, -22); c.moveTo(9.7, -22.5); c.lineTo(11.5, -27);
+  c.moveTo(14, -15); c.lineTo(15, -25); c.moveTo(14.6, -21); c.lineTo(18.5, -24); c.stroke();
+  c.fillStyle = "#1b1b1b"; c.beginPath(); c.arc(15.5, -13.3, .8, 0, 7); c.fill(); // eye
+  if (lit) { c.fillStyle = "rgba(230,40,40,.28)"; c.beginPath(); c.arc(20, -11.5, 7, 0, 7); c.fill(); } // the glow
+  c.fillStyle = lit ? "#e52b2b" : "#3a2414"; c.beginPath(); c.arc(20, -11.5, lit ? 2.6 : 1.6, 0, 7); c.fill(); // nose
+  c.restore();
+}
+// Nose lit, off it prances.
+function drawLitReindeer(c, x, y, dir, now = performance.now()) { drawReindeer(c, x, y, dir, now, true); }
 // The water easter egg, drawn in pen like everything else. All in a few seconds, then it's gone.
 function drawWaterEgg(c, e) {
   const t = performance.now() - e.t0;
@@ -3688,7 +3721,7 @@ function incomingText(inc, p) {
   return inc.res === "soldier" ? (inc.kills > 1 ? `a machine-gun burst took out ${inc.kills} soldiers` : `you lost ${p.soldiers[inc.who] ? p.soldiers[inc.who].name : "a soldier"}`)
     : inc.res === "fort" ? "your fort was hit" : inc.res === "scratch" ? "a scratch" : inc.res === "off" ? (inc.timeout ? "they ran out of time" : "their shot went off the paper")
     : inc.res === "rock" ? (inc.crop === "hay" ? "it thumped into a hay bale" : inc.crop === "pumpkin" ? "it splattered a pumpkin" : "it pinged off a boulder")
-    : inc.res === "turkey" ? "they roasted a turkey" : inc.res === "slide" ? "a rockslide, but it missed everyone"
+    : inc.res === "turkey" ? (mistletoeOn() ? "they lit up a reindeer's nose" : "they roasted a turkey") : inc.res === "slide" ? "a rockslide, but it missed everyone"
     : inc.death ? (inc.death.poop ? "a close miss (one of yours pooped their pants)" : "a close miss (one of yours got nervous)") : "a miss";
 }
 function defenderText(res, me) {
@@ -4014,7 +4047,7 @@ function resolveIncoming(def, shot, ctx) {
       res.fling = true;
       if (kills.size) res.i = [...kills][0];
     } else {
-      const firedAt = s.at || performance.now(), drum = ctx.campaign === "drumstick", tk = drum && turkeyAt(page, t.x, t.y, firedAt, ctx.turkeys || []);
+      const firedAt = s.at || performance.now(), drum = ctx.campaign === "drumstick" || ctx.campaign === "mistletoe", tk = drum && turkeyAt(page, t.x, t.y, firedAt, ctx.turkeys || []);
       const f = tk ? null : terrainAt(T, t.x, t.y);
       // Boulders and mountains stop the shot, and whoever hides behind them is safe. (Mountains used to start a
       // rockslide that buried soldiers below them; user, 2026-11-05: "the shrapnel killed 2 soldiers hiding behind it.
@@ -4104,7 +4137,7 @@ function applyOutcome(shooter, def, o) {
   const s = o.shot, res = o.res, killed = o.killed, fortHitAny = o.fortHit;
   if (s.fling && !s.off) shooter.flingsLeft--;
   if (def) { killed.forEach(i => def.soldiers[i].alive = false); if (fortHitAny) def.fort.hp--; }
-  if (o.turkey >= 0 && turkeys[o.turkey]) turkeys[o.turkey].cooked = {...res.turkey};
+  if (o.turkey >= 0 && turkeys[o.turkey]) { turkeys[o.turkey].cooked = {...res.turkey}; if (mistletoeOn()) { turkeys[o.turkey].litAt = performance.now(); sound("boing"); } }
   if (res.head) { const dt = players[1 - players.indexOf(shooter)].terrain; if (dt && dt[res.piece]) dt[res.piece].headless = true; } // still cover, just headless
   applyTurkeyScares(o.scares);
   if (!s.off) {
@@ -4192,7 +4225,8 @@ function shotText(res, who) {
     case "off": return res.timeout ? "Time's up, soldier! Shot wasted." : "Off the paper. Shot wasted.";
     case "rock": return res.crop === "snowman" ? (res.head ? "Poof! Knocked a snowman's head clean off." : "Thud! Right into a snowman.") : res.crop === "tree" ? "Fwump! Snow dropped off a Christmas tree." : res.crop === "hay" ? "Thwump! Right into a hay bale." : res.crop === "pumpkin" ? "Splat! Pumpkin's done for." : res.mountain ? "Thud! That one hit a mountain." : "Ping! That one hit a boulder.";
     case "slide": return "Rockslide! ...but nobody was standing below the mountain.";
-    case "turkey": return players[who].cpu ? "The computer roasted a turkey. Dinner's served." : vsCpu() ? "Gobble?! You roasted a turkey. Shot wasted." : `Gobble?! ${players[who].name} roasted a turkey. Shot wasted.`;
+    case "turkey": return mistletoeOn() ? (players[who].cpu ? "The computer spooked a reindeer. Shot wasted." : vsCpu() ? "Jingle?! You lit up a reindeer's nose. Shot wasted." : `Jingle?! ${players[who].name} lit up a reindeer's nose. Shot wasted.`)
+      : players[who].cpu ? "The computer roasted a turkey. Dinner's served." : vsCpu() ? "Gobble?! You roasted a turkey. Shot wasted." : `Gobble?! ${players[who].name} roasted a turkey. Shot wasted.`;
     default: return res.fart ? (res.fart.poop ? "Miss... *squelch* Someone just pooped their pants!" : "Miss... *pfffrt* Did someone just fart?") : (opts.near && res.near < NEAR) || res.whoosh ? "Miss... whoosh, close!" : "Miss.";
   }
 }
@@ -4411,7 +4445,7 @@ function cpuShotText(res) {
   let t;
   switch (res.type) {
     case "rock": t = res.crop === "hay" ? "The computer's shot thumped into a hay bale." : res.crop === "pumpkin" ? "The computer splattered a pumpkin." : res.mountain ? "The computer's shot thudded into a mountain." : "The computer's shot pinged off a boulder."; break;
-    case "turkey": t = "The computer roasted a turkey. Dinner's served."; break;
+    case "turkey": t = mistletoeOn() ? "The computer spooked a reindeer. Shot wasted." : "The computer roasted a turkey. Dinner's served."; break;
     case "slide": t = "The computer started a rockslide, but nobody was below it."; break;
     case "soldier": t = res.namesake ? `The computer took out ${res.namesakeName} himself${res.kills > 1 ? ` and ${res.kills - 1} more` : ""}! ${left} left.` : res.slide ? `Rockslide! The computer buried ${res.kills > 1 ? res.kills + " of your soldiers" : me.soldiers[res.i].name}. ${left} left.`
       : res.splash ? `Splash! The computer soaked ${me.soldiers[res.i].name}. ${left} left.` : (res.fling ? `Rat-a-tat-tat! The computer's machine gun got ${res.kills > 1 ? res.kills + " of your soldiers" : me.soldiers[res.i].name} down.` : `The computer got ${me.soldiers[res.i].name}!`) + ` ${left} left.`; break;
@@ -4897,7 +4931,7 @@ function bootcampSpot(def, t) {
 function applyEvent(st, ev) {
   if (ev.reinforce) return st[ev.who].soldiers.push(clone(ev.reinforce));
   if (!ev.shot || ev.shot.off) return;
-  if (ev.res && ev.res.turkey) (st.roasts = st.roasts || []).push(ev.res.turkey); // shows on both halves from this shot on
+  if (ev.res && ev.res.turkey && !mistletoeOn()) (st.roasts = st.roasts || []).push(ev.res.turkey); // shows on both halves from this shot on
   if (ev.res && ev.res.head) (st.heads = st.heads || [[], []])[1 - ev.who].push(ev.res.piece); // headless from this shot on
   const def = st[1 - ev.who], t = mirror(ev.shot.x, ev.shot.y);
   ev.killed.forEach(i => def.soldiers[i].alive = false);
@@ -6037,6 +6071,10 @@ function sound(kind) {
     if (playSample(kind)) return;
     const t = ac.currentTime;
     switch (kind) {
+      case "jingle": // sleigh bells: a few quick high tings
+        [0, .07, .13, .2, .26].forEach((d, i) => tone(t + d, 2400 + (i % 2) * 700, .12, .05, "triangle")); break;
+      case "boing": // a springy boing as the nose lights
+        tone(t, 220, .45, .25, "sine", 660); break;
       case "click": // bolt action: two metallic clacks
         noiseBurst(t, .04, "bandpass", 3200, .5, 6); noiseBurst(t + .09, .05, "bandpass", 2400, .45, 6); break;
       case "scratch": // shell whistle falling in
@@ -7623,8 +7661,8 @@ function onlineBeginTurn() {
 }
 // Operation Drumstick online: this turn's turkeys, the same on both phones (roasts stay; walkers are planned afresh).
 function onlineTurkeys(n) {
-  turkeys = turkeys.filter(tk => tk.cooked);
-  if (opts.campaign !== "drumstick") return;
+  turkeys = turkeys.filter(tk => tk.cooked && tk.litAt == null); // roasts stay; lit reindeer have pranced off
+  if (!walkersOn()) return;
   const r = mulberry32((onl.seed ^ 0x7a11) + n * 7919), T = players[0].terrain || [];
   let at = 3000 + r() * 4000;
   for (let k = 0; k < 8; k++) {
@@ -7950,7 +7988,7 @@ function onlineFinish() {
   }
   partyOver(onl.matchId, onl.seats, onl.over.winner);
   if (r && !onl.over.forfeit) bigRevealOpen({matchId: onl.matchId, seats: onl.seats.slice(), winner: onl.over.winner, campaign: opts.campaign, terrain: players.map(p => p.terrain),
-    roasts: turkeys.filter(tk => tk.cooked).map(tk => ({...tk.cooked})), armies: players.map(p => clone({soldiers: p.soldiers, fort: p.fort})), incoming: players.map(p => clone(p.incoming))});
+    roasts: turkeys.filter(tk => tk.cooked && tk.litAt == null).map(tk => ({...tk.cooked})), armies: players.map(p => clone({soldiers: p.soldiers, fort: p.fort})), incoming: players.map(p => clone(p.incoming))});
 }
 // "Back to the lobby": the same friends, ready for the next battle.
 function onlineBackToLobby() {
@@ -8092,7 +8130,7 @@ function specResult(d, quiet) {
   if (!sh.off) pg.incoming.push({x: W - sh.x, y: sh.y, path: sh.path ? sh.path.map(([x, y]) => [W - x, y]) : null});
   if (o.alive != null) spec.alive[def] = Math.max(0, Math.min(MAX_REINFORCED, o.alive));
   if (o.fortHp != null) spec.fortHp[def] = Math.max(0, Math.min(3, o.fortHp));
-  if (res.turkey && isFinite(res.turkey.x) && isFinite(res.turkey.y) && spec.roasts.length < 40) spec.roasts.push({x: res.turkey.x, y: res.turkey.y});
+  if (res.turkey && !mistletoeOn() && isFinite(res.turkey.x) && isFinite(res.turkey.y) && spec.roasts.length < 40) spec.roasts.push({x: res.turkey.x, y: res.turkey.y});
   const fell = res.i != null ? pg.dead[res.i] : null, death = res.death && line(res.death.text);
   spec.last = {def, x: W - sh.x, y: sh.y, off: sh.off, say: death && fell && !res.death.bugle ? death : null, at: fell ? {x: fell.x, y: fell.y} : null};
   spec.caption = [specText(sh.who, res, fell, def), res.death && res.death.bugle ? death : null, res.medic && line(res.medic.text), res.fart && line(res.fart.text),
