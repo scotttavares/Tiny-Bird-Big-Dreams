@@ -41,6 +41,10 @@ jobs:
       - name: Build and test
         run: scripts/ci.sh
 
+      - name: Screenshots
+        timeout-minutes: 15
+        run: scripts/screenshots.sh
+
       - name: Upload logs and results
         if: always()
         uses: actions/upload-artifact@v4
@@ -49,4 +53,5 @@ jobs:
           path: |
             Poppie/build/xcodebuild.log
             Poppie/build/issues.txt
+            Poppie/build/screenshots
           if-no-files-found: ignore

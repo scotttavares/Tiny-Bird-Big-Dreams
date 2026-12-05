@@ -62,6 +62,7 @@ struct GameScreen: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
         .frame(maxWidth: 900)
+        .onChange(of: model.shotPanel) { _, name in panel = name.flatMap { Panel(rawValue: $0) } }
         .sheet(item: $panel) { p in
             Group {
                 switch p {

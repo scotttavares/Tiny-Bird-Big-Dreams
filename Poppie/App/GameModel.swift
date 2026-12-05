@@ -37,6 +37,11 @@ final class GameModel: ObservableObject {
     @Published var revision = 0
     @Published var mode: ModeID
 
+    /// Screenshot mode, used by scripts/screenshots.sh: launch with `-shot menu|play|result|story|vault|badges|boards|help|share`.
+    let shot = UserDefaults.standard.string(forKey: "shot")
+    @Published var shotPanel: String?
+    private var shotClock = 0.0, shotTap = 0.0, shotStep = 0
+
     private(set) var stageScale = 1.0
     private var link: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
@@ -95,6 +100,7 @@ final class GameModel: ObservableObject {
     private func frame(_ time: CFTimeInterval) {
         let dt = lastFrame == 0 ? 0 : min(0.05, time - lastFrame)
         lastFrame = time
+        if let shot { runShot(shot, dt) }
         if !engine.paused {
             engine.tick(dt)
             drainEvents()
@@ -112,6 +118,28 @@ final class GameModel: ObservableObject {
             toast = toasts.removeFirst()
             toastUntil = time + (toasts.isEmpty ? 2.4 : 1.4)
         }
+    }
+
+    /// Drives the app by itself so a simulator screenshot shows a real screen.
+    private func runShot(_ shot: String, _ dt: Double) {
+        shotClock += dt
+        guard shot != "splash", shotClock > 0.4 else { return }
+        if splash { dismissSplash(); return }
+        let plays = ["play", "result", "share"].contains(shot)
+        if !plays {
+            if shotStep == 0, shotClock > 1.4 { shotStep = 1; shotPanel = shot }
+            return
+        }
+        if shotStep == 0 { shotStep = 1; start() }
+        if engine.state == .playing {
+            shotTap += dt
+            if shotTap > 0.2, let o = engine.orbs.first(where: { $0.kind != .flipper || !$0.flipDanger }) {
+                shotTap = 0
+                engine.tap(x: o.x, y: o.y)
+            }
+        }
+        if shot != "play", shotStep == 1, shotClock > 9 { shotStep = 2; quit() }
+        if shot == "share", shotStep == 2, shotClock > 10 { shotStep = 3; shotPanel = "share" }
     }
 
     private var musicMood: Int {
