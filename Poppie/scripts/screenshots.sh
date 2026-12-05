@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Launches the app built by scripts/ci.sh on a simulator and saves a picture of each main screen.
-# Usage: scripts/screenshots.sh
+# Usage: scripts/screenshots.sh [phone] [spread]     (default: phone only; the iPad
+# simulator takes about 20 minutes to boot on a hosted runner)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -20,7 +21,8 @@ capture() { # simulator  file-prefix  shot-name  seconds-to-wait
   echo "saved $tag-$shot.png"
 }
 
-for KIND in phone spread; do
+[ "$#" -gt 0 ] || set -- phone
+for KIND in "$@"; do
   UDID="$("$ROOT/scripts/pick-simulator.sh" "$KIND")"
   echo "$KIND: $(xcrun simctl list devices | grep "$UDID" | sed 's/^ *//')"
   xcrun simctl bootstatus "$UDID" -b >/dev/null
