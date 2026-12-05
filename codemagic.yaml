@@ -457,15 +457,13 @@ workflows:
     max_build_duration: 45
     instance_type: mac_mini_m2
     working_directory: Poppie
-    # Automatic builds are off until the GitHub Mac build is green; start it by hand
-    # in Codemagic, or uncomment to build on every push that touches Poppie/.
-    # triggering:
-    #   events:
-    #     - push
-    #   branch_patterns:
-    #     - pattern: 'claude/*'
-    #       include: true
-    #       source: true
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'claude/*'
+          include: true
+          source: true
     when:
       changeset:
         includes:
