@@ -3229,7 +3229,7 @@ function bubble(c, text, x, y, ink, below = false) {
 // One player's half: own army, enemy blots received, and (optionally) own shot map.
 function drawHalf(c, pi, {map = true, highlightLast = false} = {}) {
   const p = players[pi], foe = players[1 - pi];
-  paper(c); drawTerrain(c, p.terrain);
+  paper(c); holidayPage(c); drawTerrain(c, p.terrain);
   if (opts && opts.campaign === "drumstick") turkeys.forEach(tk => { if (tk.cooked) { const q = onPage(pi, tk.cooked); drawRoast(c, q.x, q.y); } });
   if (p.fort) drawFort(c, p.fort, INK[pi]);
   p.soldiers.forEach(u => drawSoldier(c, u, INK[pi], 1, pi));
@@ -3253,6 +3253,7 @@ function drawHalf(c, pi, {map = true, highlightLast = false} = {}) {
     if (opts.reveal) p.shots.forEach(sh => { if (sh.res === "off") return; c.save(); c.fillStyle = RED; c.globalAlpha = .04; c.beginPath(); c.arc(sh.x, sh.y, opts.reveal * (sh.wet ? WET_BLEED : 1), 0, 7); c.fill(); c.restore(); });
     p.shots.forEach(sh => { if (sh.fling) strokePath(c, sh.path, RED, .25); marker(c, sh); });
   }
+  if (snowingOn()) drawSnow(c, opts.snowSeed, performance.now());
 }
 
 // ---------- canvas sizing & input ----------
@@ -3440,8 +3441,8 @@ function clearTurkeys() { turkeys = []; nextTurkeyAt = 0; if (turkeyTimer) { cle
 function stopTurkeys() { if (turkeyTimer) { clearInterval(turkeyTimer); turkeyTimer = null; } turkeys = turkeys.filter(t => t.cooked); }
 function startTurkeys() {
   clearTurkeys();
-  if (!opts || opts.campaign !== "drumstick") return;
-  turkeyTimer = setInterval(() => { tickTurkeys(); if (TURKEY_PHASES.includes(phase) && turkeys.some(t => !t.cooked)) animateFor(400); }, 200);
+  if (!opts || (opts.campaign !== "drumstick" && !snowingOn())) return; // walkers, or Mistletoe's falling snow, keep the page moving
+  turkeyTimer = setInterval(() => { tickTurkeys(); if (TURKEY_PHASES.includes(phase) && (snowingOn() || turkeys.some(t => !t.cooked))) animateFor(400); }, 200);
 }
 function tickTurkeys(now = performance.now()) {
   if (!opts || opts.campaign !== "drumstick" || opts.online) return; // online: planned per turn from the seed (onlineTurkeys)
@@ -3698,7 +3699,7 @@ function defenderText(res, me) {
     case "fort": return p.fort && p.fort.hp > 0 ? `Your fort was hit! ${p.fort.hp} hit${p.fort.hp > 1 ? "s" : ""} left.` : "Your fort is rubble!";
     case "scratch": return "Just a scratch! Your soldier is still standing.";
     case "off": return res.timeout ? `${foe.name} ran out of time.` : `${foe.name}'s shot went off the paper.`;
-    case "rock": return res.crop === "hay" ? "Thwump! Your hay bale took the hit." : res.crop === "pumpkin" ? "Splat! Your pumpkin took the hit." : res.mountain ? "Thud! Your mountain took the hit." : "Ping! Your boulder took the hit.";
+    case "rock": return res.crop === "snowman" ? (res.head ? "Poof! Your snowman lost his head." : "Thud! Your snowman took the hit.") : res.crop === "tree" ? "Fwump! Your Christmas tree took the hit." : res.crop === "hay" ? "Thwump! Your hay bale took the hit." : res.crop === "pumpkin" ? "Splat! Your pumpkin took the hit." : res.mountain ? "Thud! Your mountain took the hit." : "Ping! Your boulder took the hit.";
     case "slide": return "Rockslide! ...but nobody was standing below the mountain.";
     case "turkey": return "Gobble?! A turkey just got roasted on your page.";
     default: return res.fart ? `They missed... ${res.fart.poop ? `*squelch* ${who(res.i)} pooped their pants.` : `*pfffrt* ${who(res.i)} got nervous.`}` : "They missed!";
@@ -3756,6 +3757,7 @@ function newMatch(preset) {
   if (opts.campaign === "drumstick") opts.map = "harvest"; // Drumstick has its own battlefield
   else if (opts.campaign === "mistletoe") { const ids = campaignMapIds("mistletoe"); if (!ids.includes(opts.map)) opts.map = ids[Math.floor(Math.random() * ids.length)]; }
   else if (MAPS[opts.map] && MAPS[opts.map].campaign) opts.map = "random";
+  if (opts.campaign === "mistletoe" && !Number.isInteger(opts.snowSeed)) opts.snowSeed = Math.floor(Math.random() * 1e9); // the blizzard's flakes
   if (!MAPS[opts.map]) { const ids = (fullArsenal() ? Object.keys(MAPS).filter(k => k !== "plain") : Object.keys(MAPS).filter(k => !ARSENAL.maps.includes(k))).filter(k => !MAPS[k].campaign); opts.map = ids[Math.floor(Math.random() * ids.length)]; }
   coachSeen.clear(); coachQ.length = 0; $("coach").classList.add("hidden"); // shown with its first line
   shootHint = firstMatchHint(); // Boot Camp, and your first ever match, say how to shoot
@@ -4019,7 +4021,10 @@ function resolveIncoming(def, shot, ctx) {
       // that should not happen". Cover is cover.)
       if (!tk && drum) scares = turkeyScares(page, t.x, t.y, ctx.now != null ? ctx.now : performance.now(), rand, ctx.turkeys || []); // a near miss sends a turkey running
       if (tk) { turkey = ctx.turkeys.indexOf(tk); res = {type: "turkey", turkey: {...turkeyPos(tk, firedAt)}}; } // roasted! the shot is wasted
-      else if (solid(f)) res = crop(f) ? {type: "rock", crop: f.kind} : {type: "rock", mountain: f.kind === "mountain"};
+      else if (solid(f)) {
+        res = crop(f) ? {type: "rock", crop: f.kind} : {type: "rock", mountain: f.kind === "mountain"};
+        if (f.kind === "snowman" && !f.headless) { res.head = true; res.piece = T.indexOf(f); } // Operation Mistletoe: off with his head (once)
+      }
       else {
         res = hitTest(def, t.x, t.y);
         if (wet(f) && res.type !== "soldier" && res.type !== "fort") { // splash: soldiers on the shore get soaked
@@ -4081,7 +4086,7 @@ function resolveIncoming(def, shot, ctx) {
 // defender's own page (incoming) stay on the defender's phone. Hit soldiers' indices and ink-bleed sightings go.
 function wireOutcome(o) {
   const r = o.res, res = {type: r.type};
-  for (const k of ["timeout", "kills", "fortHit", "fling", "splash", "wet", "crop", "mountain", "turkey"]) if (r[k] !== undefined) res[k] = r[k];
+  for (const k of ["timeout", "kills", "fortHit", "fling", "splash", "wet", "crop", "mountain", "turkey", "head", "piece"]) if (r[k] !== undefined) res[k] = r[k];
   if (r.type === "soldier" && r.i != null) res.i = r.i; // the soldier who went down
   if (r.namesake) { res.namesake = true; res.namesakeName = r.namesakeName; } // announced when hit, never before (set only for a kill)
   if (r.death) res.death = {...r.death};
@@ -4100,6 +4105,7 @@ function applyOutcome(shooter, def, o) {
   if (s.fling && !s.off) shooter.flingsLeft--;
   if (def) { killed.forEach(i => def.soldiers[i].alive = false); if (fortHitAny) def.fort.hp--; }
   if (o.turkey >= 0 && turkeys[o.turkey]) turkeys[o.turkey].cooked = {...res.turkey};
+  if (res.head) { const dt = players[1 - players.indexOf(shooter)].terrain; if (dt && dt[res.piece]) dt[res.piece].headless = true; } // still cover, just headless
   applyTurkeyScares(o.scares);
   if (!s.off) {
     const before = shooter.known.size + shooter.fortKnown;
@@ -4184,7 +4190,7 @@ function shotText(res, who) {
     case "fort": return def.fort.hp > 0 ? `Fort cracked. ${def.fort.hp} hit${def.fort.hp > 1 ? "s" : ""} left.` : "Fort destroyed!";
     case "scratch": return "Just a scratch. Arms and legs don't count.";
     case "off": return res.timeout ? "Time's up, soldier! Shot wasted." : "Off the paper. Shot wasted.";
-    case "rock": return res.crop === "hay" ? "Thwump! Right into a hay bale." : res.crop === "pumpkin" ? "Splat! Pumpkin's done for." : res.mountain ? "Thud! That one hit a mountain." : "Ping! That one hit a boulder.";
+    case "rock": return res.crop === "snowman" ? (res.head ? "Poof! Knocked a snowman's head clean off." : "Thud! Right into a snowman.") : res.crop === "tree" ? "Fwump! Snow dropped off a Christmas tree." : res.crop === "hay" ? "Thwump! Right into a hay bale." : res.crop === "pumpkin" ? "Splat! Pumpkin's done for." : res.mountain ? "Thud! That one hit a mountain." : "Ping! That one hit a boulder.";
     case "slide": return "Rockslide! ...but nobody was standing below the mountain.";
     case "turkey": return players[who].cpu ? "The computer roasted a turkey. Dinner's served." : vsCpu() ? "Gobble?! You roasted a turkey. Shot wasted." : `Gobble?! ${players[who].name} roasted a turkey. Shot wasted.`;
     default: return res.fart ? (res.fart.poop ? "Miss... *squelch* Someone just pooped their pants!" : "Miss... *pfffrt* Did someone just fart?") : (opts.near && res.near < NEAR) || res.whoosh ? "Miss... whoosh, close!" : "Miss.";
@@ -4443,7 +4449,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function replayText(ev, def, N) {
   const {res} = ev, a = N[ev.who], more = res.reinforced ? ` Too many misses: reinforcements for ${N[1 - ev.who]}!` : "";
   switch (res.type) {
-    case "rock": return res.crop === "hay" ? "Thwump! A hay bale takes the hit." : res.crop === "pumpkin" ? "Splat! A pumpkin takes the hit." : res.mountain ? "Thud! A mountain takes the hit." : "Ping! A boulder takes the hit.";
+    case "rock": return res.crop === "snowman" ? (res.head ? "Poof! A snowman loses his head." : "Thud! A snowman takes the hit.") : res.crop === "tree" ? "Fwump! A Christmas tree takes the hit." : res.crop === "hay" ? "Thwump! A hay bale takes the hit." : res.crop === "pumpkin" ? "Splat! A pumpkin takes the hit." : res.mountain ? "Thud! A mountain takes the hit." : "Ping! A boulder takes the hit.";
     case "turkey": return `Gobble?! ${a} roasts a turkey.${more}`;
     case "slide": return `${a} starts a rockslide... nobody's home.`;
     case "soldier": return res.slide ? `${a} starts a rockslide: ${res.kills > 1 ? res.kills + " soldiers" : def.soldiers[res.i].name} buried!`
@@ -4471,7 +4477,8 @@ function drawReplay(c, st, fx, fxSparks) {
       const e = Math.min(1, (performance.now() - fx.cam.at) / 900), k = 1 + 1.4 * e; // ease the hit toward the middle as it zooms
       c.translate(fx.cam.x + (W / 2 - fx.cam.x) * e, fx.cam.y + (H / 2 - fx.cam.y) * e); c.scale(k, k); c.translate(-fx.cam.x, -fx.cam.y);
     }
-    paper(c); drawTerrain(c, replay.terrain && replay.terrain[i]);
+    paper(c); holidayPage(c); drawTerrain(c, replay.terrain && replay.terrain[i], new Set((st.heads || [[], []])[i]));
+    if (snowingOn()) drawSnow(c, opts.snowSeed, performance.now());
     (st.roasts || []).forEach(q => { const r = onPage(i, q); drawRoast(c, r.x, r.y); });
     if (p.fort) drawFort(c, p.fort, INK[i]);
     p.soldiers.forEach(u => drawSoldier(c, u, INK[i], 1, i));
@@ -4891,6 +4898,7 @@ function applyEvent(st, ev) {
   if (ev.reinforce) return st[ev.who].soldiers.push(clone(ev.reinforce));
   if (!ev.shot || ev.shot.off) return;
   if (ev.res && ev.res.turkey) (st.roasts = st.roasts || []).push(ev.res.turkey); // shows on both halves from this shot on
+  if (ev.res && ev.res.head) (st.heads = st.heads || [[], []])[1 - ev.who].push(ev.res.piece); // headless from this shot on
   const def = st[1 - ev.who], t = mirror(ev.shot.x, ev.shot.y);
   ev.killed.forEach(i => def.soldiers[i].alive = false);
   if (ev.fortHit && def.fort) { def.fort.hp--; if (def.fort.hp <= 0) def.fort.scribbleAt = performance.now() + 200; }
@@ -5465,13 +5473,15 @@ const MAPS = {
   // Operation Drumstick (1.1): hay bales and pumpkins are cover, exactly like boulders.
   harvest:  {name: "Harvest Field", campaign: "drumstick", spec: ["hay", "hay", "hay", "pumpkin", "pumpkin", "pumpkin"]},
   // Operation Mistletoe (1.2): three snow maps; "Surprise me" picks one of them.
-  bastogne: {name: "Bastogne", campaign: "mistletoe", spec: []},
-  frozen:   {name: "Frozen Lake", campaign: "mistletoe", spec: []},
-  blizzard: {name: "Ardennes Blizzard", campaign: "mistletoe", spec: []},
+  // Snowmen and Christmas trees are cover, exactly like boulders; a dot knocks a snowman's head off (once).
+  bastogne: {name: "Bastogne", campaign: "mistletoe", spec: ["tree", "tree", "tree", "snowman", "snowman", "snowman"]},
+  frozen:   {name: "Frozen Lake", campaign: "mistletoe", ice: true, spec: ["lake", "tree", "tree", "snowman", "snowman"]},
+  blizzard: {name: "Ardennes Blizzard", campaign: "mistletoe", snowing: true, spec: ["tree", "tree", "snowman", "snowman", "snowman", "tree"]},
 };
 const mistletoeOn = () => !!(opts && opts.campaign === "mistletoe");
+const snowingOn = () => mistletoeOn() && !!(MAPS[opts.map] || {}).snowing; // Ardennes Blizzard: snow falls all match (just for show)
 const campaignMapIds = id => Object.keys(MAPS).filter(k => MAPS[k].campaign === id); // a holiday campaign's own maps
-const crop = f => !!f && (f.kind === "hay" || f.kind === "pumpkin");
+const crop = f => !!f && (f.kind === "hay" || f.kind === "pumpkin" || f.kind === "snowman" || f.kind === "tree"); // holiday cover: same rules as boulders
 // Each piece as a circle that must stay clear of the others. A mountain's circle covers its rockslide zone too.
 function footprint(f) {
   if (f.kind === "rock" || crop(f)) return {x: f.x, y: f.y, r: f.r};
@@ -5489,6 +5499,7 @@ function overlaps(a, b, gap = 14) {
 const between = (a, b) => a + Math.random() * (b - a);
 function makePiece(kind) {
   if (kind === "rock") { const r = between(13, 22); return rock(between(r + 8, W - r - 8), between(50, H - 40), r); }
+  if (kind === "snowman" || kind === "tree") { const r = kind === "snowman" ? between(14, 19) : between(15, 21); return {kind, x: between(r + 8, W - r - 8), y: between(50, H - 40), r}; }
   if (kind === "hay" || kind === "pumpkin") { const r = kind === "hay" ? between(16, 22) : between(12, 17); return {kind, x: between(r + 8, W - r - 8), y: between(50, H - 40), r}; }
   if (kind === "mountain") { const w = between(90, 125), h = between(60, 92); return mountain(between(w / 2 + 6, W - w / 2 - 6), between(h + 45, H - SLIDE), w, h); }
   if (kind === "lake") { const rx = between(55, 75), ry = between(38, 48); return {kind: "lake", x: between(rx + 12, W - rx - 12), y: between(ry + 60, H - ry - 40), rx, ry}; }
@@ -5536,17 +5547,27 @@ const wadingAt = (T, pos) => { const s = sc(), f = terrainAt(T, pos.x, pos.y + 3
 // Below a mountain: who a rockslide buries.
 const inSlide = (f, x, y) => Math.abs(x - f.x) < f.w / 2 && y > f.y - 6 && y < f.y + SLIDE;
 
-function drawTerrain(c, T) {
-  const pencil = "#5f5b52", waterInk = "#4f8fd1", waterFill = "#dbeaf8";
-  if ((T || []).some(crop)) drawLeaves(c, T);
-  for (const f of T || []) {
+// heads: in a replay, which snowmen (by index) have lost their head by this shot; live play reads each snowman's flag.
+// ice: Frozen Lake draws its lake as ice (the rules are a lake's).
+function drawTerrain(c, T, heads = null, ice = null) {
+  const pencil = "#5f5b52", iced = ice != null ? ice : !!(mistletoeOn() && (MAPS[opts.map] || {}).ice);
+  const waterInk = iced ? "#8fb8d9" : "#4f8fd1", waterFill = iced ? "#eef6fc" : "#dbeaf8";
+  if ((T || []).some(f => f.kind === "hay" || f.kind === "pumpkin")) drawLeaves(c, T);
+  (T || []).forEach((f, idx) => {
     const r = rand(Math.round(f.kind === "river" ? f.pts[0][1] : f.x * 3 + f.y) + 11);
     c.save(); c.lineJoin = "round"; c.lineCap = "round";
     if (f.kind === "lake") {
       c.beginPath();
       for (let i = 0; i <= 22; i++) { const a = i / 22 * 6.283, k = .94 + r() * .08; c[i ? "lineTo" : "moveTo"](f.x + Math.cos(a) * f.rx * k, f.y + Math.sin(a) * f.ry * k); }
       c.closePath(); c.fillStyle = waterFill; c.fill(); c.strokeStyle = waterInk; c.lineWidth = 2; c.stroke();
-      for (let i = 0; i < 4; i++) wave(c, f.x + (r() - .5) * f.rx, f.y + (r() - .5) * f.ry * .9, waterInk);
+      if (iced) { c.strokeStyle = waterInk; c.lineWidth = 1.1; c.globalAlpha = .8; // crayon cracks in the ice
+        for (let i = 0; i < 4; i++) { let x = f.x + (r() - .5) * f.rx, y = f.y + (r() - .5) * f.ry * .8; c.beginPath(); c.moveTo(x, y);
+          for (let k = 0; k < 3; k++) { x += (r() - .5) * 22; y += (r() - .5) * 12; c.lineTo(x, y); } c.stroke(); } }
+      else for (let i = 0; i < 4; i++) wave(c, f.x + (r() - .5) * f.rx, f.y + (r() - .5) * f.ry * .9, waterInk);
+    } else if (f.kind === "snowman") {
+      drawSnowman(c, f, heads ? heads.has(idx) : !!f.headless);
+    } else if (f.kind === "tree") {
+      drawXmasTree(c, f, r);
     } else if (f.kind === "river") {
       const line = () => { c.beginPath(); f.pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); };
       line(); c.strokeStyle = waterInk; c.lineWidth = f.w + 3; c.stroke();
@@ -5578,7 +5599,67 @@ function drawTerrain(c, T) {
       for (let i = 1; i < 5; i++) { const x = f.x + i * f.w / 12; c.beginPath(); c.moveTo(x, f.y - 3); c.lineTo(x + 6, f.y - f.h * (.55 - i * .1)); c.stroke(); }
     }
     c.restore();
+  });
+}
+// ---------- Operation Mistletoe drawings (1.2) ----------
+// A crayon snowman: three snowballs, coal eyes and buttons, a carrot nose, stick arms. Headless: the top ball is gone
+// and lies in a little heap beside him.
+function drawSnowman(c, f, headless) {
+  const R = f.r, x = f.x, y = f.y, ink = "#7d8794";
+  const ball = (bx, by, br) => { c.beginPath(); c.arc(bx, by, br, 0, 7); c.fillStyle = "#ffffff"; c.fill(); c.strokeStyle = ink; c.lineWidth = 1.6; c.stroke(); };
+  c.save(); c.lineCap = "round";
+  c.strokeStyle = "#7a5230"; c.lineWidth = 1.5; // stick arms
+  c.beginPath(); c.moveTo(x - R * .4, y - R * .2); c.lineTo(x - R * 1.05, y - R * .55); c.moveTo(x + R * .4, y - R * .2); c.lineTo(x + R * 1.05, y - R * .6); c.stroke();
+  ball(x, y + R * .38, R * .62); ball(x, y - R * .22, R * .44);
+  c.fillStyle = "#2b2a27"; [-.32, -.12].forEach(k => { c.beginPath(); c.arc(x, y + R * k, 1.4, 0, 7); c.fill(); }); // buttons
+  if (!headless) {
+    ball(x, y - R * .78, R * .32);
+    c.fillStyle = "#2b2a27"; [-1, 1].forEach(s => { c.beginPath(); c.arc(x + s * R * .12, y - R * .84, 1.2, 0, 7); c.fill(); });
+    c.fillStyle = "#e8792b"; c.beginPath(); c.moveTo(x, y - R * .78); c.lineTo(x + R * .42, y - R * .72); c.lineTo(x, y - R * .68); c.closePath(); c.fill();
+  } else { // the head, knocked off and lying in the snow
+    c.fillStyle = "#ffffff"; c.strokeStyle = ink; c.lineWidth = 1.2;
+    c.beginPath(); c.ellipse(x + R * .95, y + R * .78, R * .34, R * .2, 0, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = "#e8792b"; c.beginPath(); c.moveTo(x + R * 1.2, y + R * .72); c.lineTo(x + R * 1.55, y + R * .66); c.lineTo(x + R * 1.22, y + R * .82); c.closePath(); c.fill();
   }
+  c.restore();
+}
+// A crayon Christmas tree: three tiers, a trunk, a yellow star, a few ornaments and snow on the branches.
+function drawXmasTree(c, f, r) {
+  const R = f.r, x = f.x, y = f.y;
+  c.save(); c.lineJoin = "round";
+  c.fillStyle = "#8a5a33"; c.fillRect(x - R * .12, y + R * .55, R * .24, R * .35);
+  [[.95, .55], [.75, .05], [.52, -.45]].forEach(([w, top]) => {
+    c.beginPath(); c.moveTo(x - R * w, y + R * (top + .4)); c.lineTo(x, y + R * (top - .55)); c.lineTo(x + R * w, y + R * (top + .4)); c.closePath();
+    c.fillStyle = "#8fc78a"; c.fill(); c.strokeStyle = "#2f6b3a"; c.lineWidth = 1.6; c.stroke();
+    c.strokeStyle = "#ffffff"; c.lineWidth = 2; c.beginPath(); c.moveTo(x - R * w * .7, y + R * (top + .3)); c.lineTo(x - R * w * .2, y + R * (top + .22)); c.stroke();
+  });
+  ["#d64541", "#3b6fd4", "#e3a12f", "#d64541"].forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(x + (r() - .5) * R * 1.1, y + R * (.5 - i * .3), 1.8, 0, 7); c.fill(); });
+  c.fillStyle = "#f2c230"; c.strokeStyle = "#b8901c"; c.lineWidth = 1; c.beginPath(); // the star
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? R * .12 : R * .26; c.lineTo(x + Math.cos(a) * k, y - R * 1.05 + Math.sin(a) * k); }
+  c.closePath(); c.fill(); c.stroke();
+  c.restore();
+}
+// Mistletoe pages: snow drifts along the bottom and a string of crayon Christmas lights along the top.
+function holidayPage(c, h = H) {
+  if (!mistletoeOn()) return;
+  const r = rand(31);
+  c.save(); c.fillStyle = "#ffffff"; c.strokeStyle = "#c8d6e5"; c.lineWidth = 1.4;
+  c.beginPath(); c.moveTo(0, h); for (let x = 0; x <= W; x += 30) c.quadraticCurveTo(x + 15, h - 14 - r() * 10, x + 30, h - 4 - r() * 4); c.lineTo(W, h); c.closePath(); c.fill(); c.stroke();
+  c.strokeStyle = "#3d3b36"; c.lineWidth = 1.1; c.beginPath(); c.moveTo(0, 8); for (let x = 0; x <= W; x += 24) c.quadraticCurveTo(x + 12, 18, x + 24, 8); c.stroke();
+  const cols = ["#d64541", "#2f8f4e", "#e3a12f", "#3b6fd4"];
+  for (let i = 0, x = 12; x < W; i++, x += 24) { c.fillStyle = cols[i % 4]; c.beginPath(); c.ellipse(x, 17, 3, 4.5, 0, 0, 7); c.fill(); }
+  c.restore();
+}
+// Ardennes Blizzard: about 60 flakes drifting down. A pure function of the match's seed and the time, so live play,
+// the replay and the saved video all draw the same snow, and it changes nothing about the battle.
+function drawSnow(c, seed, tMs, h = H) {
+  c.save(); c.fillStyle = "#ffffff"; c.strokeStyle = "#9fb3c8"; c.lineWidth = .7;
+  for (let i = 0; i < 60; i++) {
+    const r = mulberry32((seed | 0) + i * 977), x0 = r() * W, y0 = r() * h, v = 16 + r() * 22, sz = 1.4 + r() * 1.8, t = tMs / 1000;
+    const y = (y0 + t * v) % (h + 20) - 10, x = (x0 + Math.sin(t * .8 + i) * 9 + W) % W;
+    c.beginPath(); c.arc(x, y, sz, 0, 7); c.fill(); c.stroke();
+  }
+  c.restore();
 }
 function wave(c, x, y, ink) {
   c.save(); c.strokeStyle = ink; c.lineWidth = 1.3; c.globalAlpha = .7;
@@ -5642,9 +5723,10 @@ function renderView(pi) {
       ctx.restore();
     }
   } else if (phase === "setup") {
-    paper(ctx); drawTerrain(ctx, p.terrain);
+    paper(ctx); holidayPage(ctx); drawTerrain(ctx, p.terrain);
     if (p.fort) drawFort(ctx, p.fort, INK[pi]);
     p.soldiers.forEach(u => drawSoldier(ctx, u, INK[pi], 1, pi));
+    if (snowingOn()) drawSnow(ctx, opts.snowSeed, performance.now());
     const n = p.soldiers.length;
     const msg = n < MAX_UNITS ? `Tap to place soldier ${n + 1} of ${MAX_UNITS}` : (opts.fort && !p.fort ? "Tap to place your fort" : "Drag to adjust, then Ready");
     ctx.save(); ctx.font = '18px "Patrick Hand"'; const mw = ctx.measureText(msg).width + 20; ctx.restore();
@@ -6113,6 +6195,9 @@ const MAP_PIECES = {
   pass: [mountain(42, 76, 64, 50), mountain(104, 82, 58, 40)],
   river: [{kind: "river", w: 18, pts: [[0, 50], [40, 38], [80, 56], [120, 42], [160, 52]]}],
   lake: [{kind: "lake", x: 74, y: 48, rx: 46, ry: 24}],
+  bastogne: [{kind: "tree", x: 30, y: 44, r: 16}, {kind: "snowman", x: 76, y: 62, r: 15}, {kind: "tree", x: 120, y: 40, r: 14}, {kind: "snowman", x: 126, y: 78, r: 11}],
+  frozen: [{kind: "lake", x: 70, y: 56, rx: 44, ry: 24}, {kind: "tree", x: 130, y: 36, r: 13}, {kind: "snowman", x: 22, y: 30, r: 12}],
+  blizzard: [{kind: "tree", x: 34, y: 40, r: 15}, {kind: "snowman", x: 92, y: 60, r: 14}, {kind: "tree", x: 128, y: 74, r: 12}],
   harvest: [{kind: "hay", x: 34, y: 40, r: 15}, {kind: "pumpkin", x: 82, y: 66, r: 12}, {kind: "hay", x: 118, y: 34, r: 13}, {kind: "pumpkin", x: 120, y: 74, r: 9}],
 };
 function drawMap(c, id) {
@@ -6129,7 +6214,9 @@ function drawMap(c, id) {
     for (let x = 16; x < 146; x += 20) { c.beginPath(); c.moveTo(x - 3, 47); c.lineTo(x + 3, 53); c.moveTo(x + 3, 47); c.lineTo(x - 3, 53); c.stroke(); }
     c.restore(); return;
   }
-  drawTerrain(c, MAP_PIECES[id]);
+  drawTerrain(c, MAP_PIECES[id], null, !!(MAPS[id] && MAPS[id].ice));
+  if (MAPS[id] && MAPS[id].snowing) { const r = rand(7); c.save(); c.fillStyle = "#fff"; c.strokeStyle = "#9fb3c8"; c.lineWidth = .6;
+    for (let i = 0; i < 26; i++) { c.beginPath(); c.arc(r() * 150, r() * 100, 1.3 + r() * 1.2, 0, 7); c.fill(); c.stroke(); } c.restore(); }
 }
 function drawIcon(c, kind) {
   const ink = "#2b2a27"; c.strokeStyle = ink; c.fillStyle = ink; c.lineWidth = 2; c.lineCap = c.lineJoin = "round";
@@ -7948,7 +8035,7 @@ function partyPage(c, i, terrain, roasts, fort, soldiers, incoming, title) {
   const x0 = i * (W + SPEC_GAP);
   label(c, title, x0 + W / 2, 21, 18, i ? "#f2a19b" : "#a9c1f0");
   c.save(); c.translate(x0, SPEC_TOP); c.beginPath(); c.roundRect(0, 0, W, IH, 14); c.clip();
-  paper(c, IH); drawTerrain(c, terrain);
+  paper(c, IH); holidayPage(c, IH); drawTerrain(c, terrain);
   roasts.forEach(q => { const r = onPage(i, q); drawRoast(c, r.x, r.y); });
   if (fort) drawFort(c, fort, INK[i]);
   soldiers.forEach(u => u && drawSoldier(c, u, INK[i], 1, i));
@@ -7984,7 +8071,7 @@ function specText(who, res, fell, def) {
     case "fort": return `${a} ${spec.fortHp[def] > 0 ? "cracks" : "destroys"} the fort!`;
     case "scratch": return "Just a scratch! Arms and legs don't count.";
     case "off": return res.timeout ? `${a} ran out of time.` : `${a}'s shot went off the paper.`;
-    case "rock": return res.crop === "hay" ? "Thwump! A hay bale takes the hit." : res.crop === "pumpkin" ? "Splat! A pumpkin takes the hit." : res.mountain ? "Thud! A mountain takes the hit." : "Ping! A boulder takes the hit.";
+    case "rock": return res.crop === "snowman" ? (res.head ? "Poof! A snowman loses his head." : "Thud! A snowman takes the hit.") : res.crop === "tree" ? "Fwump! A Christmas tree takes the hit." : res.crop === "hay" ? "Thwump! A hay bale takes the hit." : res.crop === "pumpkin" ? "Splat! A pumpkin takes the hit." : res.mountain ? "Thud! A mountain takes the hit." : "Ping! A boulder takes the hit.";
     case "turkey": return `Gobble?! ${a} roasts a turkey.`;
     case "slide": return `${a} starts a rockslide... nobody's home.`;
     default: return res.fart ? `Miss... ${res.fart.poop ? "*squelch*" : "*pfffrt*"} Somebody over there is nervous!` : "Miss.";
