@@ -111,7 +111,7 @@ button:disabled{opacity:.4;cursor:default}
 .camps .camp span{font:700 22px/1.1 Caveat,cursive}
 .camps .camp.soon{opacity:.45;cursor:default}
 .campbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
-#menu:not([data-campaign=drumstick]) #storyBtn{display:none}
+#menu:not([data-campaign=drumstick]):not([data-campaign=mistletoe]) #storyBtn{display:none}
 #story{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;background:#0009}
 #story.hidden{display:none}
 #story .storyCard{max-width:420px;background:#fbf8ef repeating-linear-gradient(to bottom,transparent 0 27px,#c9d6ea 27px 28px);border-radius:6px;padding:22px 22px 18px 34px;
@@ -130,7 +130,7 @@ button:disabled{opacity:.4;cursor:default}
 .campback{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0;padding:6px 14px;font:700 21px/1 Caveat,cursive;color:#1f4fa8;background:#fffef9;border:2px solid #1f4fa8;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #campaignsBtn{font:700 19px/1 "Stardos Stencil","Special Elite",monospace;letter-spacing:.05em;text-transform:uppercase;color:#fff;background:#1f4fa8;border-color:#1f4fa8;padding:8px 18px 6px;box-shadow:2px 3px 0 #0f2d66}
 #campaignsBtn:active{transform:translate(1px,2px);box-shadow:1px 1px 0 #0f2d66}
-#menu[data-campaign=drumstick] #bootBtn{display:none}
+#menu[data-campaign=drumstick] #bootBtn,#menu[data-campaign=mistletoe] #bootBtn{display:none}
 .menu h4{font:700 25px/1.1 Caveat,cursive;margin:12px 0 6px;color:var(--ink)}
 .tiles{display:grid;gap:10px}
 .tiles.two{grid-template-columns:1fr 1fr}
@@ -452,7 +452,7 @@ select{font:inherit;font-size:17px;border:2px solid var(--blue);background:var(-
   <div class="camps">
     <button type="button" class="tile camp" data-campaign="regular"><canvas class="pic" data-pic="camp-regular"></canvas><span>Regular War</span><small>The pencil war</small></button>
     <button type="button" class="tile camp" data-campaign="drumstick"><canvas class="pic" data-pic="camp-drumstick"></canvas><span>Operation Drumstick</span><small>Thanksgiving</small></button>
-    <button type="button" class="tile camp soon" data-campaign="mistletoe" disabled><canvas class="pic" data-pic="camp-mistletoe"></canvas><span>Operation Mistletoe</span><small>Coming at Christmas</small></button>
+    <button type="button" class="tile camp" data-campaign="mistletoe"><canvas class="pic" data-pic="camp-mistletoe"></canvas><span>Operation Mistletoe</span><small>Christmas campaign</small></button>
     <button type="button" class="tile camp soon" data-campaign="editions" disabled><canvas class="pic" data-pic="camp-editions"></canvas><span>Future Operations</span><small>Awaiting orders from HQ</small></button>
   </div>
 </section>
@@ -483,8 +483,11 @@ select{font:inherit;font-size:17px;border:2px solid var(--blue);background:var(-
     <button type="button" class="tile" data-map="river"><canvas class="pic" data-pic="map-river"></canvas><span>River</span><small>The Somme</small></button>
     <button type="button" class="tile" data-map="lake"><canvas class="pic" data-pic="map-lake"></canvas><span>Lake</span><small>Masurian Lakes</small></button>
     <button type="button" class="tile" data-map="harvest"><canvas class="pic" data-pic="map-harvest"></canvas><span>Harvest</span><small>Harvest Field</small></button>
+    <button type="button" class="tile" data-map="bastogne"><canvas class="pic" data-pic="map-bastogne"></canvas><span>Snowy forest</span><small>Bastogne</small></button>
+    <button type="button" class="tile" data-map="frozen"><canvas class="pic" data-pic="map-frozen"></canvas><span>Frozen lake</span><small>Frozen Lake</small></button>
+    <button type="button" class="tile" data-map="blizzard"><canvas class="pic" data-pic="map-blizzard"></canvas><span>Blizzard</span><small>Ardennes Blizzard</small></button>
   </div>
-  <select id="optMap" class="hidden" aria-label="Map"><option value="random">Surprise me</option><option value="plain">No Man's Land</option><option value="boulders">Monte Cassino</option><option value="pass">Kasserine Pass</option><option value="river">The Somme</option><option value="lake">Masurian Lakes</option><option value="harvest">Harvest Field</option></select>
+  <select id="optMap" class="hidden" aria-label="Map"><option value="random">Surprise me</option><option value="plain">No Man's Land</option><option value="boulders">Monte Cassino</option><option value="pass">Kasserine Pass</option><option value="river">The Somme</option><option value="lake">Masurian Lakes</option><option value="harvest">Harvest Field</option><option value="bastogne">Bastogne</option><option value="frozen">Frozen Lake</option><option value="blizzard">Ardennes Blizzard</option></select>
   <div class="go"><button class="stampbtn" id="startBtn">START MISSION</button></div>
   <div class="bar small hidden" id="onlineRow"><button type="button" id="onlineBtn">&#9733; Play friends online <small>Game Center</small></button></div>
   <div class="bar small"><button id="bootBtn">&#9733; Boot Camp <small>first time?</small></button><button id="introBtn">&#9654; Intro</button><button id="cabBtn">Medals <small id="cabCount"></small></button></div>
@@ -4005,6 +4008,7 @@ function newMatch(preset) {
   H = opts.tent || opts.online ? IH : pageHeight(); RP_H = H + RP_TOP + 12; // online: one page size on every phone
   if (!fullArsenal() && !opts.bootcamp && !opts.online) { if (ARSENAL.maps.includes(opts.map)) opts.map = "random"; if (ARSENAL.levels.includes(opts.level)) opts.level = "sergeant"; opts.reinforce = 0; opts.fortWin = false; }
   if (opts.campaign === "drumstick") opts.map = "harvest"; // Drumstick has its own battlefield
+  else if (opts.campaign === "mistletoe") { const ids = campaignMapIds("mistletoe"); if (!ids.includes(opts.map)) opts.map = ids[Math.floor(Math.random() * ids.length)]; }
   else if (MAPS[opts.map] && MAPS[opts.map].campaign) opts.map = "random";
   if (!MAPS[opts.map]) { const ids = (fullArsenal() ? Object.keys(MAPS).filter(k => k !== "plain") : Object.keys(MAPS).filter(k => !ARSENAL.maps.includes(k))).filter(k => !MAPS[k].campaign); opts.map = ids[Math.floor(Math.random() * ids.length)]; }
   coachSeen.clear(); coachQ.length = 0; $("coach").classList.add("hidden"); // shown with its first line
@@ -5714,7 +5718,13 @@ const MAPS = {
   lake:     {name: "Masurian Lakes", spec: ["lake", "mountain", "rock", "rock", "rock"]},
   // Operation Drumstick (1.1): hay bales and pumpkins are cover, exactly like boulders.
   harvest:  {name: "Harvest Field", campaign: "drumstick", spec: ["hay", "hay", "hay", "pumpkin", "pumpkin", "pumpkin"]},
+  // Operation Mistletoe (1.2): three snow maps; "Surprise me" picks one of them.
+  bastogne: {name: "Bastogne", campaign: "mistletoe", spec: []},
+  frozen:   {name: "Frozen Lake", campaign: "mistletoe", spec: []},
+  blizzard: {name: "Ardennes Blizzard", campaign: "mistletoe", spec: []},
 };
+const mistletoeOn = () => !!(opts && opts.campaign === "mistletoe");
+const campaignMapIds = id => Object.keys(MAPS).filter(k => MAPS[k].campaign === id); // a holiday campaign's own maps
 const crop = f => !!f && (f.kind === "hay" || f.kind === "pumpkin");
 // Each piece as a circle that must stay clear of the others. A mountain's circle covers its rockslide zone too.
 function footprint(f) {
@@ -6467,8 +6477,9 @@ function drawPumpkin(c, x, y, r) {
 // Each campaign shows its own battlefields: Drumstick only the Harvest Field, the regular war everything else.
 function campaignMaps(id) {
   document.querySelectorAll("#mapTiles .tile").forEach(t => { const m = MAPS[t.dataset.map], own = (m && m.campaign) || "regular";
-    t.style.display = t.dataset.map === "random" ? (id === "regular" ? "" : "none") : own === id ? "" : "none"; });
+    t.style.display = t.dataset.map === "random" ? (id === "drumstick" ? "none" : "") : own === id ? "" : "none"; });
   if (id === "drumstick") $("optMap").value = "harvest";
+  else if (id === "mistletoe") { if (!campaignMapIds("mistletoe").includes($("optMap").value)) $("optMap").value = "random"; }
   else if (MAPS[$("optMap").value] && MAPS[$("optMap").value].campaign) {
     const saved = window.__settingsReady ? readSettings().map : null;
     $("optMap").value = saved && MAPS[saved] && !MAPS[saved].campaign && (!ARSENAL.maps.includes(saved) || fullArsenal()) ? saved : "random";
@@ -6749,7 +6760,7 @@ function endIntro() { introRun++; $("intro").classList.add("hidden"); $("intro")
 // ---------- Choose your campaign (Operation Drumstick, 1.1) ----------
 // The first time, the picker comes after the intro; after that the game opens on the last campaign's New mission page,
 // and "Campaigns" goes back to the picker (user-approved design, 2026-11-06).
-const CAMPAIGNS = {regular: {name: "Regular War"}, drumstick: {name: "Operation Drumstick"}};
+const CAMPAIGNS = {regular: {name: "Regular War"}, drumstick: {name: "Operation Drumstick"}, mistletoe: {name: "Operation Mistletoe"}};
 const SEEN_CAMPAIGNS = "paperWarsSeenCampaigns";
 const currentCampaign = () => CAMPAIGNS[$("menu").dataset.campaign] ? $("menu").dataset.campaign : "regular";
 function showCampaigns() {
@@ -7399,7 +7410,8 @@ const lobbyPaid = seats => seats.length > 0 && seats.every(lobbyOwns);
 function lobbyClean(s, paid) {
   s = s && typeof s === "object" ? s : {};
   const int = (v, lo, hi, d) => Number.isInteger(v) && v >= lo && v <= hi ? v : d, bool = (v, d) => typeof v === "boolean" ? v : d;
-  const o = {campaign: CAMPAIGNS[s.campaign] ? s.campaign : "regular", map: s.map === "random" || (MAPS[s.map] && !MAPS[s.map].campaign) ? s.map : "random",
+  const camp = CAMPAIGNS[s.campaign] ? s.campaign : "regular";
+  const o = {campaign: camp, map: s.map === "random" || (MAPS[s.map] && (MAPS[s.map].campaign || "regular") === camp) ? s.map : "random",
     fortOn: bool(s.fortOn, true), fortWin: bool(s.fortWin, false), reinforce: int(s.reinforce, 0, 6, 3), brassBonus: bool(s.brassBonus, false),
     timer: LOBBY_TIMERS.includes(s.timer) ? s.timer : 0, hitAgain: [0, 3, 99].includes(s.hitAgain) ? s.hitAgain : 0, flings: int(s.flings, 0, 5, 2), reveal: int(s.reveal, 0, 120, 80)};
   if (!paid) { if (ARSENAL.maps.includes(o.map)) o.map = "random"; o.reinforce = 0; o.fortWin = false; }
@@ -7534,9 +7546,10 @@ function startOnlineMatch(start) {
 // The battlefield for a start, one rule on every phone: a map this phone may play as it is, else one picked by the seed
 // from the maps everyone seated owns (a start whose paid map this phone had to drop still lands every phone on the same
 // free map as long as their phones agree on who owns what).
-function matchMap(map, seed, paid) {
-  if (map !== "random" && MAPS[map] && !MAPS[map].campaign && (paid || !ARSENAL.maps.includes(map))) return map;
-  const ids = Object.keys(MAPS).filter(k => !MAPS[k].campaign && (paid || !ARSENAL.maps.includes(k)));
+function matchMap(map, seed, paid, campaign = "regular") {
+  const mine = k => (MAPS[k].campaign || "regular") === campaign;
+  if (map !== "random" && MAPS[map] && mine(map) && (paid || !ARSENAL.maps.includes(map))) return map;
+  const ids = Object.keys(MAPS).filter(k => mine(k) && (paid || !ARSENAL.maps.includes(k)));
   return ids[Math.floor(mulberry32(seed)() * ids.length)];
 }
 
