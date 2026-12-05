@@ -133,7 +133,7 @@ final class GameModel: ObservableObject {
         if shotStep == 0 { shotStep = 1; start() }
         if engine.state == .playing {
             shotTap += dt
-            if shotTap > 0.2, let o = engine.orbs.first(where: { $0.kind != .flipper || !$0.flipDanger }) {
+            if shotTap > 0.2, let o = engine.orbs.first(where: { $0.kind != .decoy && ($0.kind != .flip || !$0.flipDanger) }) {
                 shotTap = 0
                 engine.tap(x: o.x, y: o.y)
             }
