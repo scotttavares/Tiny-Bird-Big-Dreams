@@ -4221,7 +4221,7 @@ function newMatch(preset) {
   const cs = callsign(); // every game has a namesake per side (see "call signs")
   players[0].namesake = {name: callsignText(cs), ...cs.soldier};
   players[1].namesake = {name: opts.foe === "cpu" ? pickOf(ROBOT_CALLSIGNS) : guestCallsignText()};
-  pending = flick = dotAim = lastResult = null; inRow = 1; startedAt = Date.now(); replayRun++; matchId++;
+  pending = flick = dotAim = lastResult = null; inRow = 1; presentExtra = false; startedAt = Date.now(); replayRun++; matchId++;
   if (opts.online) onlinePlayers(); // call signs, namesakes, and the other phone's army as a stand-in
   players[0].terrain = opts.online ? seeded(mulberry32((onl.seed ^ 0x2545f491) | 0), () => generateMap(opts.map)) : generateMap(opts.map);
   players[1].terrain = mirrorMap(players[0].terrain);
@@ -4669,12 +4669,14 @@ const brassBonusOn = () => !!(opts.brassBonus && lastResult && lastResult.namesa
 // another shot. Fort hits don't. opts.hitAgain is how many shots in a row one player may take (3), 99 for no limit, 0 off.
 let inRow = 1; // shots the current shooter has taken in a row
 const hitAgainOn = () => !!(opts.hitAgain && lastResult && lastResult.type === "soldier" && inRow < opts.hitAgain);
-const bonusTurnOn = () => brassBonusOn() || hitAgainOn();
+let presentExtra = false; // this shot is a present's extra shot: it never chains into another bonus (spec)
+const bonusTurnOn = () => !presentExtra && (brassBonusOn() || hitAgainOn());
 function next() {
   landPresents(); // the turn is over: a present still in the air has landed
   if (armyGone(players[1 - cur])) return gameOver(cur);
-  if (presentBonusOn()) { lastResult = null; return onlineOn() ? onlineBeginTurn() : players[cur].cpu ? cpuTurn() : go("aim"); } // a present's extra shot: inRow stays
-  if (bonusTurnOn()) { inRow++; lastResult = null; return onlineOn() ? onlineBeginTurn() : players[cur].cpu ? cpuTurn() : go("aim"); } // same shooter again: no hand-off
+  if (presentBonusOn()) { presentExtra = true; lastResult = null; return onlineOn() ? onlineBeginTurn() : players[cur].cpu ? cpuTurn() : go("aim"); } // a present's extra shot: inRow stays
+  const extraDone = presentExtra; presentExtra = false;
+  if (!extraDone && bonusTurnOn()) { inRow++; lastResult = null; return onlineOn() ? onlineBeginTurn() : players[cur].cpu ? cpuTurn() : go("aim"); } // same shooter again: no hand-off
   const prev = cur; cur = 1 - cur; inRow = 1;
   if (onlineOn()) { onl.handoffs++; return onlineBeginTurn(); }
   if (tentOn()) return go("aim");
@@ -8499,8 +8501,8 @@ function onlineBackToLobby() {
 // which both players learn), captions and last words. Never an ink-bleed sighting (only the shooter knows those) or an
 // unhit soldier. The defender's phone sends the full wire outcome to the opponent only and this stripped copy to the
 // spectators; the host's catch-up log keeps only stripped results (net.publicResult).
-const SPEC_RES_KEYS = ["timeout", "kills", "fortHit", "fling", "splash", "wet", "crop", "mountain"];
-const SPEC_TYPES = ["soldier", "miss", "scratch", "fort", "rock", "off", "turkey", "slide"];
+const SPEC_RES_KEYS = ["timeout", "kills", "fortHit", "fling", "splash", "wet", "crop", "mountain", "head", "gift"];
+const SPEC_TYPES = ["soldier", "miss", "scratch", "fort", "rock", "off", "turkey", "slide", "present"];
 function spectatorOutcome(w) {
   if (!w || typeof w !== "object" || !w.res || typeof w.res !== "object") return null;
   const r = w.res, res = {type: String(r.type)};
@@ -8604,7 +8606,8 @@ function specText(who, res, fell, def) {
     case "scratch": return "Just a scratch! Arms and legs don't count.";
     case "off": return res.timeout ? `${a} ran out of time.` : `${a}'s shot went off the paper.`;
     case "rock": return res.crop === "snowman" ? (res.head ? "Poof! A snowman loses his head." : "Thud! A snowman takes the hit.") : res.crop === "tree" ? "Fwump! A Christmas tree takes the hit." : res.crop === "hay" ? "Thwump! A hay bale takes the hit." : res.crop === "pumpkin" ? "Splat! A pumpkin takes the hit." : res.mountain ? "Thud! A mountain takes the hit." : "Ping! A boulder takes the hit.";
-    case "turkey": return `Gobble?! ${a} roasts a turkey.`;
+    case "turkey": return spec.campaign === "mistletoe" ? `Jingle?! ${a} lit up a reindeer's nose.` : `Gobble?! ${a} roasts a turkey.`;
+    case "present": return res.gift === "bonus" ? `Pop! ${a} finds an extra shot in a present.` : `Pop! ${a} pops a present. Confetti everywhere!`;
     case "slide": return `${a} starts a rockslide... nobody's home.`;
     default: return res.fart ? `Miss... ${res.fart.poop ? "*squelch*" : "*pfffrt*"} Somebody over there is nervous!` : "Miss.";
   }
@@ -8624,7 +8627,7 @@ function specResult(d, quiet) {
   if (!sh.off) pg.incoming.push({x: W - sh.x, y: sh.y, path: sh.path ? sh.path.map(([x, y]) => [W - x, y]) : null});
   if (o.alive != null) spec.alive[def] = Math.max(0, Math.min(MAX_REINFORCED, o.alive));
   if (o.fortHp != null) spec.fortHp[def] = Math.max(0, Math.min(3, o.fortHp));
-  if (res.turkey && !mistletoeOn() && isFinite(res.turkey.x) && isFinite(res.turkey.y) && spec.roasts.length < 40) spec.roasts.push({x: res.turkey.x, y: res.turkey.y});
+  if (res.turkey && spec.campaign !== "mistletoe" && isFinite(res.turkey.x) && isFinite(res.turkey.y) && spec.roasts.length < 40) spec.roasts.push({x: res.turkey.x, y: res.turkey.y});
   const fell = res.i != null ? pg.dead[res.i] : null, death = res.death && line(res.death.text);
   spec.last = {def, x: W - sh.x, y: sh.y, off: sh.off, say: death && fell && !res.death.bugle ? death : null, at: fell ? {x: fell.x, y: fell.y} : null};
   spec.caption = [specText(sh.who, res, fell, def), res.death && res.death.bugle ? death : null, res.medic && line(res.medic.text), res.fart && line(res.fart.text),
