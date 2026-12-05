@@ -6,15 +6,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 APP="$ROOT/build/DerivedData/Build/Products/Debug-iphonesimulator/Poppie.app"
-SHOTS="$ROOT/build/screenshots"
+SHOTS="$ROOT/screenshots"
 [ -d "$APP" ] || { echo "Build the app first: scripts/ci.sh" >&2; exit 1; }
 mkdir -p "$SHOTS"
 
-capture() { # device-kind  shot-name  seconds-to-wait
+capture() { # simulator  file-prefix  shot-name  seconds-to-wait
   local udid="$1" tag="$2" shot="$3" wait="$4"
   xcrun simctl launch "$udid" com.tinybirdbigdreams.poppie -shot "$shot" >/dev/null
   sleep "$wait"
   xcrun simctl io "$udid" screenshot "$SHOTS/$tag-$shot.png" >/dev/null 2>&1
+  sips -Z 1400 "$SHOTS/$tag-$shot.png" >/dev/null   # keep the repository small
   xcrun simctl terminate "$udid" com.tinybirdbigdreams.poppie || true
   echo "saved $tag-$shot.png"
 }
@@ -36,5 +37,4 @@ for KIND in phone spread; do
     capture "$UDID" tablet menu 6
     capture "$UDID" tablet play 12
   fi
-  xcrun simctl shutdown "$UDID" || true
 done
