@@ -73,7 +73,9 @@ struct HelpView: View {
                         columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                         spacing: 12
                     ) {
-                        ForEach(Skin.all) { skin in
+                        // Only the themes won so far: the rest are a surprise, met
+                        // as their worlds are reached.
+                        ForEach(Skin.all.filter { store.owns($0) }) { skin in
                             themeCard(skin)
                         }
                     }
@@ -83,7 +85,7 @@ struct HelpView: View {
                             .foregroundStyle(Theme.counter)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Every theme has its own moving backdrop, tile shape and sparks. Each one is won by reaching its world on the adventure map: beat a world's boss to open the next. A new theme also brings two boards of its own and bigger effects, and your first one unlocks the Shape Shift game.")
+                    Text("Every theme has its own moving backdrop, tile shape and sparks. A new one is waiting in every world of the adventure map: beat a world's boss to win the next.")
                         .font(.system(size: 15, weight: .medium, design: .rounded))
                         .foregroundStyle(Theme.label)
                         .fixedSize(horizontal: false, vertical: true)
