@@ -1,0 +1,52 @@
+name: Poppie iOS
+
+# Builds and tests the Poppie iOS game (Poppie/) on a macOS runner.
+# Path-filtered so website-only changes never start a Mac job.
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'Poppie/**'
+      - '.github/workflows/poppie-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poppie-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build and test
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Poppie
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install xcodegen
+        run: command -v xcodegen || brew install xcodegen
+
+      - name: Build and test
+        run: scripts/ci.sh
+
+      - name: Upload logs and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: poppie-build
+          path: |
+            Poppie/build/xcodebuild.log
+            Poppie/build/issues.txt
+          if-no-files-found: ignore
