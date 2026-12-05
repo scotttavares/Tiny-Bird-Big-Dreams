@@ -213,7 +213,7 @@ button.awol.sure{color:var(--red);font-weight:700}
 #spectate .menu{max-width:760px}
 #specCv,#brCv{display:block;width:min(100%,740px);height:auto;margin:6px auto;border-radius:12px}
 .specCaption{font:700 25px/1.1 Caveat,cursive;text-align:center;min-height:28px;margin:8px auto 0;max-width:560px}
-#bigReveal{position:fixed;inset:0;z-index:50;background:#1b1b1bf2;color:#fbf8ef;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom))}
+#bigReveal{position:fixed;inset:0;z-index:50;background:#1b1b1b;color:#fbf8ef;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom))}
 .brStamp{font-family:"Stardos Stencil",monospace;font-size:32px;letter-spacing:3px;color:#f3d27a;border:4px double #f3d27a;padding:2px 14px;transform:rotate(-3deg);margin:8px 0 2px}
 #brTitle{font:700 26px/1.1 Caveat,cursive;text-align:center;margin:8px 0 0;max-width:560px}
 #tauntWheel{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:#0007}
@@ -4488,10 +4488,10 @@ function gameOverTail(winner, record = true) {
   });
   const st = players.map(p => {
     const n = p.shots.length, h = p.shots.filter(s => s.res === "soldier" || s.res === "fort").length;
-    return `${p.name}: ${n} shots, ${h} hits (${n ? Math.round(100 * h / n) : 0}%)`;
+    return `${p.name}: ${h} of ${n} ${n === 1 ? "shot" : "shots"} hit (${n ? Math.round(100 * h / n) : 0}%)`;
   });
   const mins = ((Date.now() - startedAt) / 60000).toFixed(1);
-  $("stats").textContent = `${st.join(" · ")} · ${mins} min · ${MAPS[opts.map].name} · soldier size ${opts.size}, ${opts.flings} machine-gun bursts, fort ${opts.fort ? "on" : "off"}, ink bleed ${opts.reveal}, hint ${opts.near ? "on" : "off"}`;
+  $("stats").textContent = `${st.join(" · ")} · ${MAPS[opts.map].name} · ${mins < 1 ? "under a minute" : Math.round(mins) + (Math.round(mins) === 1 ? " minute" : " minutes")}`; // plain words only: the settings are in More orders
   console.log("[paperwar] match", {opts, stats: st, minutes: +mins});
 }
 
