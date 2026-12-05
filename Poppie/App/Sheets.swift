@@ -260,7 +260,7 @@ struct ScoreCard: View {
                     glow.fill(circle(x, y, r), with: .radialGradient(Gradient(colors: [Color(hex: c, alpha: 0.35), Color(hex: c, alpha: 0)]), center: CGPoint(x, y), startRadius: 0, endRadius: r))
                 }
                 var faint = ctx
-                faint.opacity = 0.28
+                faint.opacity = 0.16
                 for i in 0..<9 {
                     let d = Double(i)
                     Painter.stampOrb(faint, theme.colors[i % theme.colors.count], sr(d + 20) * size.width, sr(d + 40) * size.height, 9 + sr(d) * 17, skin: "glass")
@@ -270,7 +270,7 @@ struct ScoreCard: View {
                 Canvas { ctx, size in
                     Mascot.draw(ctx, x: size.width / 2, y: size.height * 0.6, R: size.width * 0.27, t: 1, mood: .happy, outfit: outfit, hex: theme.accent, still: true)
                 }
-                .frame(width: 130, height: 130)
+                .frame(width: 112, height: 112)
                 Text("POPPIE").font(rounded(22, .heavy)).foregroundStyle(Color(hex: theme.accent))
                 Text("\(name) · \(s.label)").font(rounded(12, .semibold)).foregroundStyle(Color(hex: "#cbd5e1")).lineLimit(1)
                 Text(grouped(s.score)).font(rounded(58, .heavy)).foregroundStyle(.white).shadow(color: Color(hex: theme.accent), radius: 12).minimumScaleFactor(0.5).lineLimit(1)
@@ -283,12 +283,9 @@ struct ScoreCard: View {
                         .padding(.horizontal, 22).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "#fdba74").opacity(0.14)))
                 }
+                Text("A TINY BIRD, BIG DREAMS GAME").font(rounded(7.5, .semibold)).foregroundStyle(Color(hex: "#64748b")).padding(.top, tall ? 26 : 6)
             }
             .padding(.horizontal, 20)
-            VStack {
-                Spacer()
-                Text("A TINY BIRD, BIG DREAMS GAME").font(rounded(7.5, .semibold)).foregroundStyle(Color(hex: "#64748b")).padding(.bottom, tall ? 40 : 14)
-            }
         }
         .frame(width: 360, height: tall ? 640 : 450)
     }

@@ -46,7 +46,12 @@ final class FX {
         rings.append(Ring(x: x, y: y, r: 4, life: 0.6, color: Color(hex: hex), sp: 120))
     }
 
-    func popup(_ x: Double, _ y: Double, _ text: String, _ hex: String, _ size: Double) {
+    /// Stage width from the last update, so score text stays on screen.
+    private var stageWidth = 0.0
+
+    func popup(_ at: Double, _ y: Double, _ text: String, _ hex: String, _ size: Double) {
+        let half = Double(text.count) * size * 0.3 + 6
+        let x = stageWidth > half * 2 ? clamp(at, half, stageWidth - half) : at
         popups.append(Popup(x: x, y: y, text: text, color: Color(hex: hex), size: size, rot: .random(in: -0.07...0.07)))
     }
 
@@ -91,6 +96,7 @@ final class FX {
 
     /// Moves the effects on by `dt` seconds. `fever` adds rising embers.
     func update(_ dt: Double, width: Double, height: Double, fever: Bool) {
+        stageWidth = width
         if shakeT > 0 { shakeT = max(0, shakeT - dt) }
         if flashT > 0 { flashT = max(0, flashT - dt) }
         if punchT > 0 { punchT = max(0, punchT - dt) }
