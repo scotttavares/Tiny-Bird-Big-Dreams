@@ -36,9 +36,15 @@ struct GameScreen: View {
     /// The opening story, shown once to a new player before the first stage.
     @AppStorage(Story.key) private var storySeen = false
     @State private var showStory = false
+    /// True when the menu asked for the opening to be played again: the story follows it.
+    @State private var replayStory = false
     /// What a boss is saying as its stage starts, or nil when none is speaking.
     @State private var guardianWords: String?
     @State private var guardianID = 0
+    /// What Flip is cheering, or nil when Flip is out of sight.
+    @State private var cheer: String?
+    @State private var cheerID = 0
+    @State private var lastCheer = Date.distantPast
     /// The theme of a world just reached, put on as its first stage starts.
     @State private var worldSkin: String?
     @State private var showShop = false
@@ -270,7 +276,11 @@ struct GameScreen: View {
           .padding(.trailing, 10)
         }
         .sheet(isPresented: $showHelp) {
-            HelpView(store: store, shop: shop, onReplayIntro: onReplayIntro)
+            HelpView(store: store, shop: shop, onReplayIntro: {
+                // Playing the opening again plays the story after it as well.
+                replayStory = true
+                onReplayIntro()
+            })
         }
         .onChange(of: isIntroOver, initial: true) { _, isOver in
             if isOver {
@@ -282,7 +292,8 @@ struct GameScreen: View {
                     tutorialDone = true
                     storySeen = true
                 }
-                if !storySeen {
+                if !storySeen || replayStory {
+                    replayStory = false
                     showStory = true
                 } else {
                     beginPlay()
@@ -376,6 +387,29 @@ struct GameScreen: View {
         }
         .onChange(of: store.bossEvent) { _, _ in
             show(store.lastBossWords, seconds: 2)
+        }
+        .onChange(of: store.comboEvent) { _, _ in
+            cheerUp(FlipCheer.wild)
+        }
+        .onChange(of: store.superEvent) { _, _ in
+            cheerUp(FlipCheer.wild)
+        }
+        .onChange(of: store.mergePulse) { _, _ in
+            // A big merge always earns a word; a small one now and then.
+            if store.lastMergeValue >= 64 || Int.random(in: 0..<6) == 0 {
+                cheerUp(FlipCheer.kind)
+            }
+        }
+        .task(id: cheerID) {
+            guard cheer != nil else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(2000))
+            } catch {
+                return
+            }
+            withAnimation(.easeIn(duration: 0.25)) {
+                cheer = nil
+            }
         }
         .onChange(of: store.worldEvent) { _, _ in
             worldSkin = store.lastWorldSkin
@@ -611,6 +645,15 @@ struct GameScreen: View {
             }
 
             Celebration(store: store, side: side)
+
+            // Flip pops up at the board's corner to cheer a good move.
+            if let cheer, !store.isGameOver {
+                FlipCheer(words: cheer, side: side)
+                    .id(cheerID)
+                    .frame(width: side, height: side, alignment: .bottomLeading)
+                    .offset(x: -side * 0.05, y: side * 0.11)
+                    .transition(.opacity)
+            }
 
             if let calloutText {
                 Callout(text: calloutText, scale: scale)
@@ -866,6 +909,15 @@ struct GameScreen: View {
         } else {
             show(startWords, seconds: 3)
         }
+    }
+
+    /// Has Flip say one of a few things, but not while teaching, and not more often
+    /// than every few seconds: praise that never stops is noise.
+    private func cheerUp(_ words: [String]) {
+        guard tutorialStep == nil, !store.isGameOver, Date().timeIntervalSince(lastCheer) >= 7 else { return }
+        lastCheer = Date()
+        cheer = words.randomElement()
+        cheerID += 1
     }
 
     private func tutorialTo(_ step: Int) {

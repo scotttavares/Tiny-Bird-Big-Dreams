@@ -125,7 +125,7 @@ struct HelpView: View {
                         dismiss()
                         onReplayIntro()
                     } label: {
-                        Text("Replay the intro")
+                        Text("Replay the intro and story")
                             .font(.system(size: 17, weight: .semibold, design: .rounded))
                             .foregroundStyle(Theme.flip[0])
                     }
