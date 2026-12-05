@@ -320,10 +320,119 @@ workflows:
         script: |
           # Codemagic's per-app build counter keeps every upload's build number unique.
           BUILD="${PROJECT_BUILD_NUMBER:-$BUILD_NUMBER}"
+          # FIELDGUIDE_DUO_SDK compiles in the hinge and fold code (PostureProvider.swift);
+          # without it the app only sees window size, never laptop, tent or closed.
           xcode-project build-ipa \
             --project "$XCODE_PROJECT" \
             --scheme "$XCODE_SCHEME" \
-            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD"
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD SWIFT_ACTIVE_COMPILATION_CONDITIONS=FIELDGUIDE_DUO_SDK"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - build/ios/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload only: the build appears in TestFlight for Internal Testing.
+
+  # Puts FieldGuide/CloudKit/schema.ckdb in the iCloud container's Development
+  # environment. Run by hand, then press Deploy Schema Changes in the CloudKit
+  # console. Needs the Secure var CLOUDKIT_MANAGEMENT_TOKEN in group orbit_signing.
+  fieldguide-cloudkit-schema:
+    name: Field Guide iCloud schema
+    max_build_duration: 15
+    instance_type: mac_mini_m2
+    working_directory: FieldGuide
+    environment:
+      groups:
+        - orbit_signing
+      vars:
+        TEAM_ID: "23D9BZ3692"
+        CONTAINER_ID: "iCloud.com.tinybirdbigdreams.fieldguide"
+      xcode: 27.1
+    scripts:
+      - name: Check the token
+        script: |
+          # Length only, never the value: a stray space or line break breaks it.
+          echo "Token length: ${#CLOUDKIT_MANAGEMENT_TOKEN}"
+          TRIMMED=$(printf '%s' "$CLOUDKIT_MANAGEMENT_TOKEN" | tr -d '[:space:]')
+          echo "Length without spaces: ${#TRIMMED}"
+          xcrun cktool save-token --help || true
+          xcrun cktool import-schema --help || true
+          xcrun cktool get-teams --token "$TRIMMED" || true
+      - name: Import the schema into Development
+        script: |
+          set -e
+          xcrun cktool import-schema \
+            --token "$CLOUDKIT_MANAGEMENT_TOKEN" \
+            --team-id "$TEAM_ID" \
+            --container-id "$CONTAINER_ID" \
+            --environment development \
+            --file CloudKit/schema.ckdb
+      - name: Print what Development now holds
+        script: |
+          xcrun cktool export-schema \
+            --token "$CLOUDKIT_MANAGEMENT_TOKEN" \
+            --team-id "$TEAM_ID" \
+            --container-id "$CONTAINER_ID" \
+            --environment development
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Paper Wars (PaperWars/) → TestFlight. Started by hand from the Field Guide
+  # Codemagic app (same repo, same orbit_signing group and ASC key); pick this
+  # workflow in the start dialog. Before the first run, register the bundle id
+  # com.tinybirdbigdreams.paperwars with the iCloud capability (key-value
+  # storage) and create the "Paper Wars" app in App Store Connect.
+  # ─────────────────────────────────────────────────────────────────────────
+  paperwars-testflight:
+    name: Paper Wars iOS → TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    working_directory: PaperWars
+    integrations:
+      app_store_connect: Orbit ASC API key
+    environment:
+      groups:
+        - orbit_signing
+      vars:
+        BUNDLE_ID: "com.tinybirdbigdreams.paperwars"
+        XCODE_PROJECT: "PaperWars.xcodeproj"
+        XCODE_SCHEME: "PaperWars"
+      # The iPhone Duo hinge APIs (tent mode) need the iOS 27.1 SDK or later.
+      xcode: 27.1
+    scripts:
+      - name: Generate the Xcode project (XcodeGen)
+        script: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Set up code signing (persistent cert from CERTIFICATE_PRIVATE_KEY)
+        script: |
+          set -e
+          if [ -z "$CERTIFICATE_PRIVATE_KEY" ]; then
+            echo "❌ CERTIFICATE_PRIVATE_KEY is not set (Secure var in group orbit_signing)."
+            exit 1
+          fi
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --certificate-key @env:CERTIFICATE_PRIVATE_KEY \
+            --create
+          keychain add-certificates
+          xcode-project use-profiles --project "$XCODE_PROJECT"
+      - name: Build IPA
+        script: |
+          # Paper Wars has its own Codemagic app now (its counter restarted), so the build number
+          # continues from TestFlight's latest Paper Wars build (ASC app 6830389783).
+          LATEST=$(app-store-connect get-latest-testflight-build-number 6830389783 2>/dev/null | tail -1 | tr -dc '0-9')
+          BUILD=$(( ${LATEST:-0} + 1 ))
+          if [ "$BUILD" -le 1 ]; then BUILD=$(( ${PROJECT_BUILD_NUMBER:-$BUILD_NUMBER} + 100 )); fi
+          echo "Build number: $BUILD (latest in TestFlight: ${LATEST:-unknown})"
+          # PAPERWARS_DUO_SDK compiles in the hinge code (PostureProvider.swift); without it
+          # the app never sees the tent posture, so the two-halves mode never starts.
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD SWIFT_ACTIVE_COMPILATION_CONDITIONS=PAPERWARS_DUO_SDK"
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log

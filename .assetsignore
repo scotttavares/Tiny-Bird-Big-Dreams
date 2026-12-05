@@ -12,5 +12,11 @@ CNAME
 pages
 css
 js
-FieldGuide
-Poppie
+/FieldGuide
+/PaperWars
+/Poppie
+/test
+/docs
+/package.json
+/.superpowers
+/.claude
