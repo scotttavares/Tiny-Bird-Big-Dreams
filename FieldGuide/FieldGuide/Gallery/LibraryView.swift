@@ -223,6 +223,7 @@ struct GalleryView: View {
     @State private var search = ""
     @State private var infoPage: Page?
     @State private var sharedFile: SharedFile?
+    @State private var cardPage: Page?
     @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 150
 
     private var pages: [Page] {
@@ -255,7 +256,7 @@ struct GalleryView: View {
                             .buttonStyle(.plain)
                             .contextMenu {
                                 Button("Page Info", systemImage: "info.circle") { infoPage = page }
-                                ExportMenuItems(model: model, page: page, sharedFile: $sharedFile)
+                                ExportMenuItems(model: model, page: page, sharedFile: $sharedFile, cardPage: $cardPage)
                                 Button("Delete Page", systemImage: "trash", role: .destructive) { model.delete(page) }
                             }
                         }
@@ -295,6 +296,9 @@ struct GalleryView: View {
         .sheet(item: $sharedFile) { file in
             ShareSheet(file: file)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $cardPage) { page in
+            CardSheet(model: model, page: page)
         }
     }
 }

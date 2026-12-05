@@ -34,7 +34,14 @@ enum PageItemArt {
         Tape(name: "Sky", color: UIColor(red: 0.55, green: 0.73, blue: 0.88, alpha: 1), stripes: true),
         Tape(name: "Mustard", color: UIColor(red: 0.90, green: 0.75, blue: 0.35, alpha: 1), stripes: false),
         Tape(name: "Ink", color: UIColor(red: 0.25, green: 0.30, blue: 0.40, alpha: 1), stripes: true),
+        // Holiday tapes. Saved pages keep tape by index, so new ones only ever go on the end.
+        Tape(name: "Candy Stripe", color: UIColor(red: 0.78, green: 0.20, blue: 0.20, alpha: 1), stripes: true),
+        Tape(name: "Pine", color: UIColor(red: 0.20, green: 0.42, blue: 0.30, alpha: 1), stripes: false),
+        Tape(name: "Gold", color: UIColor(red: 0.83, green: 0.66, blue: 0.28, alpha: 1), stripes: true),
     ]
+
+    /// The tapes listed under Holiday rather than Tape.
+    static let holidayTapes: Set<Int> = [6, 7, 8]
 
     private struct ArtKey: Hashable {
         let content: PageItem.Content
@@ -774,39 +781,17 @@ struct StickerPicker: View {
                         .tint(Theme.inkText)
                     }
 
+                    if Holiday.isSeason() { holidaySection }
+
                     section("Stickers") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 10)], spacing: 10) {
-                            ForEach(PageItemArt.stickers, id: \.self) { emoji in
-                                Button {
-                                    model.addItem(.sticker(emoji))
-                                    dismiss()
-                                } label: {
-                                    art(.sticker(emoji))
-                                        .frame(width: 54, height: 54)
-                                        .frame(maxWidth: .infinity, minHeight: 60)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("\(emoji) sticker")
-                            }
-                        }
+                        stickerGrid(PageItemArt.stickers)
                     }
 
                     section("Tape") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 12) {
-                            ForEach(PageItemArt.tapes.indices, id: \.self) { index in
-                                Button {
-                                    model.addItem(.tape(index))
-                                    dismiss()
-                                } label: {
-                                    art(.tape(index))
-                                        .frame(height: 34)
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("\(PageItemArt.tapes[index].name) tape")
-                            }
-                        }
+                        tapeGrid(PageItemArt.tapes.indices.filter { !PageItemArt.holidayTapes.contains($0) })
                     }
+
+                    if !Holiday.isSeason() { holidaySection }
                 }
                 .padding(20)
             }
@@ -851,6 +836,48 @@ struct StickerPicker: View {
                 Task { await addVideo(at: url) }
             }
             .ignoresSafeArea()
+        }
+    }
+
+    /// Holiday stickers and tape: first in the season, last the rest of the year.
+    private var holidaySection: some View {
+        section("Holiday") {
+            stickerGrid(Holiday.stickers)
+            tapeGrid(PageItemArt.holidayTapes.sorted())
+        }
+    }
+
+    private func stickerGrid(_ emoji: [String]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 10)], spacing: 10) {
+            ForEach(emoji, id: \.self) { emoji in
+                Button {
+                    model.addItem(.sticker(emoji))
+                    dismiss()
+                } label: {
+                    art(.sticker(emoji))
+                        .frame(width: 54, height: 54)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(emoji) sticker")
+            }
+        }
+    }
+
+    private func tapeGrid(_ indices: [Int]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 12) {
+            ForEach(indices, id: \.self) { index in
+                Button {
+                    model.addItem(.tape(index))
+                    dismiss()
+                } label: {
+                    art(.tape(index))
+                        .frame(height: 34)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(PageItemArt.tapes[index].name) tape")
+            }
         }
     }
 
