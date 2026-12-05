@@ -3232,6 +3232,7 @@ function drawHalf(c, pi, {map = true, highlightLast = false} = {}) {
   const p = players[pi], foe = players[1 - pi];
   paper(c); holidayPage(c); drawTerrain(c, p.terrain);
   if (opts && opts.campaign === "drumstick") turkeys.forEach(tk => { if (tk.cooked) { const q = onPage(pi, tk.cooked); drawRoast(c, q.x, q.y); } });
+  drawPresentsLeft(c, pi); // Mistletoe: landed and popped presents
   if (p.fort) drawFort(c, p.fort, INK[pi]);
   p.soldiers.forEach(u => drawSoldier(c, u, INK[pi], 1, pi));
   p.incoming.forEach((b, i) => {
@@ -3446,7 +3447,7 @@ function stopTurkeys() { if (turkeyTimer) { clearInterval(turkeyTimer); turkeyTi
 function startTurkeys() {
   clearTurkeys();
   if (!opts || (!walkersOn() && !snowingOn())) return; // walkers, or Mistletoe's falling snow, keep the page moving
-  turkeyTimer = setInterval(() => { tickTurkeys(); if (TURKEY_PHASES.includes(phase) && (snowingOn() || turkeys.some(t => !t.cooked))) animateFor(400); }, 200);
+  turkeyTimer = setInterval(() => { tickTurkeys(); if (TURKEY_PHASES.includes(phase) && (snowingOn() || turkeys.some(t => !t.cooked || (t.litAt != null && !litGone(t))) || presentsMoving())) animateFor(400); }, 200);
 }
 function tickTurkeys(now = performance.now()) {
   if (!opts || !walkersOn() || opts.online) return; // online: planned per turn from the seed (onlineTurkeys)
@@ -3533,6 +3534,91 @@ function drawReindeer(c, x, y, dir, now = performance.now(), lit = false) {
 }
 // Nose lit, off it prances.
 function drawLitReindeer(c, x, y, dir, now = performance.now()) { drawReindeer(c, x, y, dir, now, true); }
+// ---------- Operation Mistletoe: Christmas Drop presents ----------
+// Once or twice a match a present drifts down by parachute during someone's turn, on the page they're shooting at
+// (shown mirrored on their own page, like the reindeer). A dot that hits it in the air pops it: confetti most of the
+// time, sometimes an extra shot. Bursts pass through. When the turn ends, an unpopped present has landed and is just
+// decoration. The plan comes from a seed (online: the match seed), so both phones agree.
+let presents = [], presentPlan = [], presentCarry = [], lastPresentTurn = 0;
+const PRESENT_R = 15, PRESENT_FALL = 6000, POP_MS = 1400;
+const presentsOn = () => mistletoeOn();
+function planPresents(seed) {
+  const r = mulberry32((seed ^ 0x9e57) | 0), entry = n => ({n, x: 40 + r() * (W - 80), yf: .35 + r() * .45,
+    delayMs: 1500 + r() * 2500, fallMs: PRESENT_FALL, gift: r() < 1 / 3 ? "bonus" : "confetti"});
+  const n1 = 2 + Math.floor(r() * 11), out = [entry(n1)];
+  if (r() < .5) { let n2 = 2 + Math.floor(r() * 11); for (let k = 0; (n2 === n1 || (n2 - n1) % 2 === 0) && k < 50; k++) n2 = 2 + Math.floor(r() * 11);
+    if ((n2 - n1) % 2 === 0) n2 = n1 < 12 ? n1 + 1 : n1 - 1; out.push(entry(n2)); } // two presents: turns of different shooters
+  return out.sort((a, b) => a.n - b.n);
+}
+// Shot n's turn begins (both phones online). A planned present waits for an eligible shooter: never the computer, and
+// never someone who already had one, so the two go to different players and a present's extra shot can't find another.
+function startPresentForTurn(n) {
+  if (!presentsOn() || n === lastPresentTurn) return;
+  lastPresentTurn = n;
+  presentCarry.push(...presentPlan.filter(e => e.n === n));
+  if (!presentCarry.length || players[cur].cpu || presents.some(p => p.shooter === cur)) return;
+  const e = presentCarry.shift(), base = onlineOn() ? onl.turnStart : performance.now();
+  presents.push({n, page: 1 - cur, shooter: cur, x: e.x, y: e.yf * H, t0: base + e.delayMs, fallMs: e.fallMs, gift: e.gift, state: "falling"});
+}
+function presentPos(p, now = performance.now()) {
+  if (p.state === "popped" && p.at) return {x: p.at.x, y: p.at.y};
+  if (p.state === "landed") return {x: p.x, y: p.y};
+  const k = Math.max(0, Math.min(1, (now - p.t0) / p.fallMs));
+  return {x: p.x + Math.sin(k * 9) * 10 * (1 - k), y: -20 + (p.y + 20) * k};
+}
+function presentAt(page, x, y, now = performance.now(), list = presents) {
+  return list.find(p => { if (p.state !== "falling" || p.page !== page || now < p.t0 || now >= p.t0 + p.fallMs) return false;
+    const q = onPage(page, presentPos(p, now)); return Math.hypot(q.x - x, q.y - y) < PRESENT_R; }) || null;
+}
+const landPresents = () => presents.forEach(p => { if (p.state === "falling") p.state = "landed"; });
+const presentBonusOn = () => !!(lastResult && lastResult.type === "present" && lastResult.gift === "bonus");
+const presentsMoving = (now = performance.now()) => presents.some(p => (p.state === "falling" && now < p.t0 + p.fallMs + 200) || (p.state === "popped" && now - (p.poppedAt || 0) < POP_MS));
+// A crayon gift box: red paper, green ribbon both ways, a bow on top.
+function drawGift(c, x, y, k = 1) {
+  c.save(); c.translate(x, y); c.scale(k, k); c.lineJoin = "round";
+  c.fillStyle = "#d63a32"; c.strokeStyle = "#7d1e18"; c.lineWidth = 1.3; c.fillRect(-8, -7, 16, 14); c.strokeRect(-8, -7, 16, 14);
+  c.fillStyle = "#2f8a3c"; c.fillRect(-1.6, -7, 3.2, 14); c.fillRect(-8, -1.6, 16, 3.2);
+  c.strokeStyle = "#2f8a3c"; c.lineWidth = 2; c.beginPath(); c.ellipse(-3.2, -9, 3.2, 2, -.4, 0, 7); c.ellipse(3.2, -9, 3.2, 2, .4, 0, 7); c.stroke();
+  c.restore();
+}
+// Falling: a paper parachute with pencil strings, swinging a little.
+function drawFallingPresent(c, x, y, now = performance.now()) {
+  const sw = Math.sin(now / 420) * .12;
+  c.save(); c.translate(x, y); c.rotate(sw); c.lineCap = "round";
+  c.strokeStyle = "#555"; c.lineWidth = .9; c.beginPath(); c.moveTo(-7, -9); c.lineTo(-15, -26); c.moveTo(7, -9); c.lineTo(15, -26); c.moveTo(0, -11); c.lineTo(0, -28); c.stroke();
+  c.fillStyle = "#f4efe4"; c.strokeStyle = "#3a3a3a"; c.lineWidth = 1.3;
+  c.beginPath(); c.moveTo(-18, -25); c.quadraticCurveTo(0, -48, 18, -25); c.quadraticCurveTo(9, -29, 0, -25); c.quadraticCurveTo(-9, -29, -18, -25); c.fill(); c.stroke();
+  drawGift(c, 0, 0); c.restore();
+}
+const CONFETTI = ["#d63a32", "#2f8a3c", "#e3a12f", "#2b6cb0", "#c2185b"];
+// Popped: the lid off and a scatter of crayon confetti (a burst for a moment, then it settles round the box).
+function drawPoppedPresent(c, x, y, gift, since = 1e9) {
+  const k = Math.min(1, since / 500), r = rand(Math.round(x * 7 + y * 13));
+  c.save(); c.lineCap = "round";
+  for (let i = 0; i < 16; i++) { const a = r() * 7, d = (8 + r() * 20) * k, col = CONFETTI[i % 5];
+    c.strokeStyle = col; c.lineWidth = 2.2; const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d * .8 - (since < 700 ? 6 * (1 - k) : 0);
+    c.beginPath(); c.moveTo(px, py); c.lineTo(px + Math.cos(a * 3) * 2.5, py + Math.sin(a * 3) * 2.5); c.stroke(); }
+  c.fillStyle = "#d63a32"; c.strokeStyle = "#7d1e18"; c.lineWidth = 1.2; c.fillRect(x - 7, y - 3, 14, 10); c.strokeRect(x - 7, y - 3, 14, 10); // the open box
+  c.fillStyle = "#2f8a3c"; c.fillRect(x - 1.4, y - 3, 2.8, 10);
+  c.save(); c.translate(x + 9, y - 9); c.rotate(.6); c.fillStyle = "#d63a32"; c.fillRect(-7, -2, 14, 4); c.strokeRect(-7, -2, 14, 4); c.restore(); // the lid, knocked off
+  if (gift === "bonus") { c.fillStyle = "#2b2b2b"; c.font = "bold 9px 'Patrick Hand', cursive"; c.textAlign = "center"; c.fillText("+1", x, y - 6); }
+  c.restore();
+}
+// Live page: falling presents (in battle phases). Landed and popped ones are drawn by drawHalf so they stay.
+function drawPresents(c, pi) {
+  if (!presentsOn() || !presents.length || !TURKEY_PHASES.includes(phase)) return;
+  const now = performance.now();
+  presents.forEach(p => { if (p.state !== "falling" || now < p.t0) return;
+    if (now >= p.t0 + p.fallMs) { p.state = "landed"; return; }
+    const q = onPage(pi, presentPos(p, now)); drawFallingPresent(c, q.x, q.y, now); });
+}
+function drawPresentsLeft(c, pi) {
+  if (!presentsOn()) return;
+  const now = performance.now();
+  presents.forEach(p => { const q = onPage(pi, presentPos(p, now));
+    if (p.state === "landed") drawGift(c, q.x, q.y, .75);
+    else if (p.state === "popped") drawPoppedPresent(c, q.x, q.y, p.gift, now - (p.poppedAt || 0)); });
+}
 // The water easter egg, drawn in pen like everything else. All in a few seconds, then it's gone.
 function drawWaterEgg(c, e) {
   const t = performance.now() - e.t0;
@@ -3721,7 +3807,7 @@ function incomingText(inc, p) {
   return inc.res === "soldier" ? (inc.kills > 1 ? `a machine-gun burst took out ${inc.kills} soldiers` : `you lost ${p.soldiers[inc.who] ? p.soldiers[inc.who].name : "a soldier"}`)
     : inc.res === "fort" ? "your fort was hit" : inc.res === "scratch" ? "a scratch" : inc.res === "off" ? (inc.timeout ? "they ran out of time" : "their shot went off the paper")
     : inc.res === "rock" ? (inc.crop === "hay" ? "it thumped into a hay bale" : inc.crop === "pumpkin" ? "it splattered a pumpkin" : "it pinged off a boulder")
-    : inc.res === "turkey" ? (mistletoeOn() ? "they lit up a reindeer's nose" : "they roasted a turkey") : inc.res === "slide" ? "a rockslide, but it missed everyone"
+    : inc.res === "present" ? "they popped a present" : inc.res === "turkey" ? (mistletoeOn() ? "they lit up a reindeer's nose" : "they roasted a turkey") : inc.res === "slide" ? "a rockslide, but it missed everyone"
     : inc.death ? (inc.death.poop ? "a close miss (one of yours pooped their pants)" : "a close miss (one of yours got nervous)") : "a miss";
 }
 function defenderText(res, me) {
@@ -3734,7 +3820,8 @@ function defenderText(res, me) {
     case "off": return res.timeout ? `${foe.name} ran out of time.` : `${foe.name}'s shot went off the paper.`;
     case "rock": return res.crop === "snowman" ? (res.head ? "Poof! Your snowman lost his head." : "Thud! Your snowman took the hit.") : res.crop === "tree" ? "Fwump! Your Christmas tree took the hit." : res.crop === "hay" ? "Thwump! Your hay bale took the hit." : res.crop === "pumpkin" ? "Splat! Your pumpkin took the hit." : res.mountain ? "Thud! Your mountain took the hit." : "Ping! Your boulder took the hit.";
     case "slide": return "Rockslide! ...but nobody was standing below the mountain.";
-    case "turkey": return "Gobble?! A turkey just got roasted on your page.";
+    case "turkey": return mistletoeOn() ? "Jingle?! A reindeer on your page got its nose lit up." : "Gobble?! A turkey just got roasted on your page.";
+    case "present": return res.gift === "bonus" ? "Pop! They opened a present with an extra shot inside." : "Pop! They popped a present. Confetti!";
     default: return res.fart ? `They missed... ${res.fart.poop ? `*squelch* ${who(res.i)} pooped their pants.` : `*pfffrt* ${who(res.i)} got nervous.`}` : "They missed!";
   }
 }
@@ -3791,6 +3878,7 @@ function newMatch(preset) {
   else if (opts.campaign === "mistletoe") { const ids = campaignMapIds("mistletoe"); if (!ids.includes(opts.map)) opts.map = ids[Math.floor(Math.random() * ids.length)]; }
   else if (MAPS[opts.map] && MAPS[opts.map].campaign) opts.map = "random";
   if (opts.campaign === "mistletoe" && !Number.isInteger(opts.snowSeed)) opts.snowSeed = Math.floor(Math.random() * 1e9); // the blizzard's flakes
+  if (opts.campaign === "mistletoe") opts.presentSeed = opts.online && onl ? onl.seed : Math.floor(Math.random() * 1e9); // the Christmas Drop
   if (!MAPS[opts.map]) { const ids = (fullArsenal() ? Object.keys(MAPS).filter(k => k !== "plain") : Object.keys(MAPS).filter(k => !ARSENAL.maps.includes(k))).filter(k => !MAPS[k].campaign); opts.map = ids[Math.floor(Math.random() * ids.length)]; }
   coachSeen.clear(); coachQ.length = 0; $("coach").classList.add("hidden"); // shown with its first line
   shootHint = firstMatchHint(); // Boot Camp, and your first ever match, say how to shoot
@@ -3804,6 +3892,7 @@ function newMatch(preset) {
   players[0].terrain = opts.online ? seeded(mulberry32((onl.seed ^ 0x2545f491) | 0), () => generateMap(opts.map)) : generateMap(opts.map);
   players[1].terrain = mirrorMap(players[0].terrain);
   videoReady = null; // a new battle needs a new video
+  presents = []; presentCarry = []; lastPresentTurn = 0; presentPlan = opts.campaign === "mistletoe" ? planPresents(opts.presentSeed) : [];
   startTurkeys(); // Operation Drumstick only
   if (opts.campaign === "drumstick") { const id = matchId; setTimeout(() => id === matchId && speak(bagPick("drumstickStart"), 0, "coach"), 1400); }
   replay = {names: players.map(p => p.name), armies: null, events: [], winner: null, terrain: players.map(p => p.terrain), map: opts.map};
@@ -3854,6 +3943,7 @@ function go(ph) {
     const own = players[cur].fort;
     if (own && own.hp <= 0 && !own.ownerSaw && !players[cur].cpu && !players[cur].remote) { own.ownerSaw = true; own.scribbleAt = performance.now() + 400; animateFor(1500); setTimeout(() => sound("pencil"), 400); }
     shotType = "dot"; players[cur].taunted = false; players[cur].tauntOut = null;
+    startPresentForTurn(players[0].shots.length + players[1].shots.length + 1); // Mistletoe: maybe a present this turn
     const b = players[cur].incoming[players[cur].incoming.length - 1], k = b && !players[cur].remote && sparkFor(b.res, b.wet);
     if (k) setTimeout(() => spark(k, b.x, b.y, INK[cur]), 250); // replay the hit you took
     const me = players[cur], seen = [...me.known].some(i => players[1 - cur].soldiers[i].alive);
@@ -4047,13 +4137,15 @@ function resolveIncoming(def, shot, ctx) {
       res.fling = true;
       if (kills.size) res.i = [...kills][0];
     } else {
-      const firedAt = s.at || performance.now(), drum = ctx.campaign === "drumstick" || ctx.campaign === "mistletoe", tk = drum && turkeyAt(page, t.x, t.y, firedAt, ctx.turkeys || []);
-      const f = tk ? null : terrainAt(T, t.x, t.y);
+      const firedAt = s.at || performance.now(), pr = ctx.presents && presentAt(page, t.x, t.y, firedAt, ctx.presents); // a present in the air comes first
+      const drum = ctx.campaign === "drumstick" || ctx.campaign === "mistletoe", tk = !pr && drum && turkeyAt(page, t.x, t.y, firedAt, ctx.turkeys || []);
+      const f = tk || pr ? null : terrainAt(T, t.x, t.y);
       // Boulders and mountains stop the shot, and whoever hides behind them is safe. (Mountains used to start a
       // rockslide that buried soldiers below them; user, 2026-11-05: "the shrapnel killed 2 soldiers hiding behind it.
       // that should not happen". Cover is cover.)
-      if (!tk && drum) scares = turkeyScares(page, t.x, t.y, ctx.now != null ? ctx.now : performance.now(), rand, ctx.turkeys || []); // a near miss sends a turkey running
-      if (tk) { turkey = ctx.turkeys.indexOf(tk); res = {type: "turkey", turkey: {...turkeyPos(tk, firedAt)}}; } // roasted! the shot is wasted
+      if (!tk && !pr && drum) scares = turkeyScares(page, t.x, t.y, ctx.now != null ? ctx.now : performance.now(), rand, ctx.turkeys || []); // a near miss sends a turkey running
+      if (pr) res = {type: "present", gift: pr.gift, present: ctx.presents.indexOf(pr), at: {...presentPos(pr, firedAt)}}; // popped! the shot is used up
+      else if (tk) { turkey = ctx.turkeys.indexOf(tk); res = {type: "turkey", turkey: {...turkeyPos(tk, firedAt)}}; } // roasted! the shot is wasted
       else if (solid(f)) {
         res = crop(f) ? {type: "rock", crop: f.kind} : {type: "rock", mountain: f.kind === "mountain"};
         if (f.kind === "snowman" && !f.headless) { res.head = true; res.piece = T.indexOf(f); } // Operation Mistletoe: off with his head (once)
@@ -4137,7 +4229,9 @@ function applyOutcome(shooter, def, o) {
   const s = o.shot, res = o.res, killed = o.killed, fortHitAny = o.fortHit;
   if (s.fling && !s.off) shooter.flingsLeft--;
   if (def) { killed.forEach(i => def.soldiers[i].alive = false); if (fortHitAny) def.fort.hp--; }
-  if (o.turkey >= 0 && turkeys[o.turkey]) { turkeys[o.turkey].cooked = {...res.turkey}; if (mistletoeOn()) { turkeys[o.turkey].litAt = performance.now(); sound("boing"); } }
+  if (o.turkey >= 0 && turkeys[o.turkey]) { turkeys[o.turkey].cooked = {...res.turkey}; if (mistletoeOn()) turkeys[o.turkey].litAt = performance.now(); }
+  if (res.type === "present" && presents[res.present]) { const p = presents[res.present]; p.state = "popped"; p.at = {...res.at}; p.poppedAt = performance.now(); animateFor(POP_MS);
+    if (!shooter.cpu && !shooter.remote) setTimeout(() => spark("confetti", s.x, s.y), 40); }
   if (res.head) { const dt = players[1 - players.indexOf(shooter)].terrain; if (dt && dt[res.piece]) dt[res.piece].headless = true; } // still cover, just headless
   applyTurkeyScares(o.scares);
   if (!s.off) {
@@ -4170,7 +4264,7 @@ function applyOutcome(shooter, def, o) {
     animateFor(3600);
   }
   terrainSound(res);
-  if (res.type === "turkey") speak(bagPick("drumstickTurkey"), 1300); // the drill sergeant is not impressed
+  if (res.type === "turkey" && drumstickOn()) speak(bagPick("drumstickTurkey"), 1300); // the drill sergeant is not impressed
   if (opts.bootcamp) {
     if (shooter.cpu) coach("incoming", 600);
     else if (res.type === "soldier") coach("kill", res.death ? 2600 : 900);
@@ -4206,7 +4300,7 @@ function resolveShot() {
   const shooter = players[cur], def = players[1 - cur], s = pending;
   if (opts.bootcamp && !shooter.cpu && !shooter.shots.length && !s.fling && !s.off) bootcampSpot(def, mirror(s.x, s.y));
   applyOutcome(shooter, def, resolveIncoming(def, s,
-    {terrain: def.terrain, campaign: opts.campaign, turkeys, near: opts.near, reveal: opts.reveal, rand: Math.random, page: 1 - cur}));
+    {terrain: def.terrain, campaign: opts.campaign, turkeys, presents, near: opts.near, reveal: opts.reveal, rand: Math.random, page: 1 - cur}));
 }
 const armyGone = p => p.remote ? !!p.gone : p.soldiers.every(u => !u.alive) && (!opts.fortWin || !p.fort || p.fort.hp <= 0);
 function shotText(res, who) {
@@ -4225,6 +4319,7 @@ function shotText(res, who) {
     case "off": return res.timeout ? "Time's up, soldier! Shot wasted." : "Off the paper. Shot wasted.";
     case "rock": return res.crop === "snowman" ? (res.head ? "Poof! Knocked a snowman's head clean off." : "Thud! Right into a snowman.") : res.crop === "tree" ? "Fwump! Snow dropped off a Christmas tree." : res.crop === "hay" ? "Thwump! Right into a hay bale." : res.crop === "pumpkin" ? "Splat! Pumpkin's done for." : res.mountain ? "Thud! That one hit a mountain." : "Ping! That one hit a boulder.";
     case "slide": return "Rockslide! ...but nobody was standing below the mountain.";
+    case "present": return res.gift === "bonus" ? "Pop! There's an extra shot inside. Fire again!" : "Pop! Confetti everywhere. Merry Christmas!";
     case "turkey": return mistletoeOn() ? (players[who].cpu ? "The computer spooked a reindeer. Shot wasted." : vsCpu() ? "Jingle?! You lit up a reindeer's nose. Shot wasted." : `Jingle?! ${players[who].name} lit up a reindeer's nose. Shot wasted.`)
       : players[who].cpu ? "The computer roasted a turkey. Dinner's served." : vsCpu() ? "Gobble?! You roasted a turkey. Shot wasted." : `Gobble?! ${players[who].name} roasted a turkey. Shot wasted.`;
     default: return res.fart ? (res.fart.poop ? "Miss... *squelch* Someone just pooped their pants!" : "Miss... *pfffrt* Did someone just fart?") : (opts.near && res.near < NEAR) || res.whoosh ? "Miss... whoosh, close!" : "Miss.";
@@ -4238,7 +4333,9 @@ let inRow = 1; // shots the current shooter has taken in a row
 const hitAgainOn = () => !!(opts.hitAgain && lastResult && lastResult.type === "soldier" && inRow < opts.hitAgain);
 const bonusTurnOn = () => brassBonusOn() || hitAgainOn();
 function next() {
+  landPresents(); // the turn is over: a present still in the air has landed
   if (armyGone(players[1 - cur])) return gameOver(cur);
+  if (presentBonusOn()) { lastResult = null; return onlineOn() ? onlineBeginTurn() : players[cur].cpu ? cpuTurn() : go("aim"); } // a present's extra shot: inRow stays
   if (bonusTurnOn()) { inRow++; lastResult = null; return onlineOn() ? onlineBeginTurn() : players[cur].cpu ? cpuTurn() : go("aim"); } // same shooter again: no hand-off
   const prev = cur; cur = 1 - cur; inRow = 1;
   if (onlineOn()) { onl.handoffs++; return onlineBeginTurn(); }
@@ -4248,7 +4345,7 @@ function next() {
 }
 function gameOver(winner, forfeit = false) {
   const pages = snapPages(); setTimeout(() => crumpleAway(pages), 0);
-  phase = "over"; rematchFirst = 1 - winner; replay.winner = winner; stopTurkeys();
+  phase = "over"; rematchFirst = 1 - winner; replay.winner = winner; stopTurkeys(); landPresents();
   if (opts.campaign === "drumstick" && !players[winner].cpu) speak(bagPick("drumstickWin"), 2600);
   coachQ.length = 0; coach(winner === 0 ? "win" : "lose", 1600); // drop tips still waiting
   $("game").classList.add("hidden"); $("tent").classList.add("hidden"); $("over").classList.remove("hidden");
@@ -4427,6 +4524,7 @@ function cpuAim(me, foe) {
 }
 function cpuTurn() {
   const me = players[1]; cur = 1; pending = null; me.tauntOut = null;
+  startPresentForTurn(players[0].shots.length + players[1].shots.length + 1); // (it waits for your turn)
   if (Math.random() < .3) taunt(me, true); // sometimes it trash-talks first
   phase = "cpu"; render(); updateUI();
   if (me.reinforce > 0) { speak(bagPick("reinforce"), 100, "event"); sound("plane"); } // you hear its plane; the drop stays hidden
@@ -4514,6 +4612,7 @@ function drawReplay(c, st, fx, fxSparks) {
     paper(c); holidayPage(c); drawTerrain(c, replay.terrain && replay.terrain[i], new Set((st.heads || [[], []])[i]));
     if (snowingOn()) drawSnow(c, opts.snowSeed, performance.now());
     (st.roasts || []).forEach(q => { const r = onPage(i, q); drawRoast(c, r.x, r.y); });
+    (st.gifts || []).forEach(g => { const r = onPage(i, g); drawPoppedPresent(c, r.x, r.y, g.gift); });
     if (p.fort) drawFort(c, p.fort, INK[i]);
     p.soldiers.forEach(u => drawSoldier(c, u, INK[i], 1, i));
     p.incoming.forEach((b, k) => { if (b.path) strokePath(c, b.path, INK[1 - i], .85); blot(c, b.x, b.y, INK[1 - i], k * 31 + 5); });
@@ -4932,6 +5031,7 @@ function applyEvent(st, ev) {
   if (ev.reinforce) return st[ev.who].soldiers.push(clone(ev.reinforce));
   if (!ev.shot || ev.shot.off) return;
   if (ev.res && ev.res.turkey && !mistletoeOn()) (st.roasts = st.roasts || []).push(ev.res.turkey); // shows on both halves from this shot on
+  if (ev.res && ev.res.type === "present" && ev.res.at) (st.gifts = st.gifts || []).push({...ev.res.at, gift: ev.res.gift}); // popped from this shot on
   if (ev.res && ev.res.head) (st.heads = st.heads || [[], []])[1 - ev.who].push(ev.res.piece); // headless from this shot on
   const def = st[1 - ev.who], t = mirror(ev.shot.x, ev.shot.y);
   ev.killed.forEach(i => def.soldiers[i].alive = false);
@@ -5699,13 +5799,14 @@ function wave(c, x, y, ink) {
   c.save(); c.strokeStyle = ink; c.lineWidth = 1.3; c.globalAlpha = .7;
   c.beginPath(); c.moveTo(x - 7, y); c.quadraticCurveTo(x - 3.5, y - 4, x, y); c.quadraticCurveTo(x + 3.5, y + 4, x + 7, y); c.stroke(); c.restore();
 }
-const resLabel = res => ({soldier: "HIT!", fort: "HIT!", scratch: "scratch", rock: "ping!", slide: "rumble...", turkey: "gobble?!"})[res] || "miss";
+const resLabel = res => ({soldier: "HIT!", fort: "HIT!", scratch: "scratch", rock: "ping!", slide: "rumble...", turkey: "gobble?!", present: "pop!"})[res] || "miss";
 
 function terrainSound(res) {
   if (res.slide || res.type === "slide") sound("rockslide");
   else if (res.type === "soldier" || res.type === "fort") sound("hit");
   else if (res.type === "rock") sound("ping");
-  else if (res.type === "turkey") sound("roast");
+  else if (res.type === "turkey") sound(mistletoeOn() ? "boing" : "roast");
+  else if (res.type === "present") sound("pop");
   else sound("miss");
   if (res.wet) sound("splash");
 }
@@ -5780,7 +5881,7 @@ function renderView(pi) {
     }
   } else if (phase === "cpu" || (phase === "result" && p.cpu)) {
     // The computer's turn: you only ever see your own half, with its shot landing on it.
-    drawHalf(ctx, 0, {highlightLast: phase === "result"}); drawTurkeys(ctx, 0);
+    drawHalf(ctx, 0, {highlightLast: phase === "result"}); drawTurkeys(ctx, 0); drawPresents(ctx, 0);
     const b = players[0].incoming[players[0].incoming.length - 1];
     if (phase === "result" && b && b.res !== "off") {
       const hit = b.res === "soldier" || b.res === "fort";
@@ -5788,7 +5889,7 @@ function renderView(pi) {
     }
   } else if (twoAtOnce() && pi !== cur && (phase === "aim" || phase === "fold" || phase === "result")) {
     // Tent mode, the player being shot at: their own army, with the shot landing on it.
-    drawHalf(ctx, pi, {highlightLast: phase === "result"}); drawTurkeys(ctx, pi);
+    drawHalf(ctx, pi, {highlightLast: phase === "result"}); drawTurkeys(ctx, pi); drawPresents(ctx, pi);
     const b = p.incoming[p.incoming.length - 1];
     if (phase === "result" && b && b.res !== "off") {
       const hit = b.res === "soldier" || b.res === "fort";
@@ -5807,7 +5908,7 @@ function renderView(pi) {
     }
     if (airdrop && airdrop.p === p) drawAirdrop(ctx, airdrop);
     if (waterEgg && waterEgg.page === pi) drawWaterEgg(ctx, waterEgg);
-    drawTurkeys(ctx, pi);
+    drawTurkeys(ctx, pi); drawPresents(ctx, pi);
     if (flick) {
       if (flick.aiming) {
         if (Math.hypot(flick.dx, flick.dy) >= 12) strokePath(ctx, gunPath(flick.sx, flick.sy, flick.dx, flick.dy, p.terrain), RED, .55);
@@ -6073,6 +6174,8 @@ function sound(kind) {
     switch (kind) {
       case "jingle": // sleigh bells: a few quick high tings
         [0, .07, .13, .2, .26].forEach((d, i) => tone(t + d, 2400 + (i % 2) * 700, .12, .05, "triangle")); break;
+      case "pop": // a present pops
+        noiseBurst(t, .07, "bandpass", 1800, .7, 2); tone(t + .02, 900, .12, .12, "triangle", 1500); break;
       case "boing": // a springy boing as the nose lights
         tone(t, 220, .45, .25, "sine", 660); break;
       case "click": // bolt action: two metallic clacks
