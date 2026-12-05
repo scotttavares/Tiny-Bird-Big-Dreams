@@ -13,6 +13,11 @@ A native Swift game for iPhone and iPad: pop the orbs before their rings run out
     brew install xcodegen
     scripts/ci.sh          # generate, build, test on a simulator
 
+    scripts/screenshots.sh # launch the built app and save a picture of each screen
+
+The app can drive itself for those pictures: launch it with `-shot menu`, `play`,
+`result`, `story`, `vault` or `share`. `screenshots/` holds the latest set from CI.
+
 To open it in Xcode: `xcodegen generate && open Poppie.xcodeproj`.
 
 GitHub Actions (`.github/workflows/poppie-ios.yml`) runs `scripts/ci.sh` on every push
