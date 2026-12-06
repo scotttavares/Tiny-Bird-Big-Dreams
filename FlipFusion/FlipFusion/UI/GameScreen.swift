@@ -632,13 +632,16 @@ struct GameScreen: View {
 
     /// The board cell under a point of the screen, or nil when it is off the board.
     private func boardCell(at point: CGPoint) -> Cell? {
-        let side = boardFrame.width
+        // The Cube game's tiles are on the cube's front face, which sits at the
+        // bottom-left of the board's square.
+        let side = boardFrame.width * (store.mode == .cube ? CubeBoard.shrink : 1)
+        let top = boardFrame.minY + (boardFrame.width - side)
         guard side > 0 else { return nil }
         let inset = side * 0.04
         let gap = side * 0.028
         let cell = (side - 2 * inset - 3 * gap) / 4
         let col = Int(floor((point.x - boardFrame.minX - inset + gap / 2) / (cell + gap)))
-        let row = Int(floor((point.y - boardFrame.minY - inset + gap / 2) / (cell + gap)))
+        let row = Int(floor((point.y - top - inset + gap / 2) / (cell + gap)))
         guard row >= 0, row < GameEngine.size, col >= 0, col < GameEngine.size else { return nil }
         return Cell(row: row, col: col)
     }
@@ -646,13 +649,12 @@ struct GameScreen: View {
     /// The board and everything drawn over it.
     private func boardArea(scale: CGFloat, side: CGFloat) -> some View {
         ZStack {
-            // In the Cube game the board is a cube's face, and rolls over in 3D.
-            BoardView(store: store, side: side)
-                .rotation3DEffect(
-                    .degrees(store.mode == .cube ? store.rollAngle : 0),
-                    axis: cubeAxis,
-                    perspective: 0.7
-                )
+            // In the Cube game the board is the front of a cube, which rolls in 3D.
+            if store.mode == .cube {
+                CubeBoard(store: store, side: side, axis: cubeAxis)
+            } else {
+                BoardView(store: store, side: side)
+            }
 
             if store.isDanger {
                 DangerGlow(side: side)

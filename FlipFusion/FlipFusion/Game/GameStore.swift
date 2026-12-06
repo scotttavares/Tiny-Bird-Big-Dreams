@@ -2574,23 +2574,21 @@ final class GameStore {
         finishRotation(passes)
     }
 
-    /// The cube's roll and the fall that follows, animated: the face turns away
-    /// edge-on, the next face swings in, and the tiles fall the way it rolled.
+    /// The cube's roll and the fall that follows, animated: the cube makes a
+    /// quarter turn, and the tiles fall the way it rolled.
     private func rollAnimated() async {
         rotatePulse += 1
         let dir = cubeNext
         rollDirection = dir
-        withAnimation(.easeIn(duration: 0.24)) {
+        // A quarter turn: the front face goes round the side as the next comes to
+        // the front. The two faces show the same tiles, so the turn can then be
+        // put back to nothing with no change on screen.
+        withAnimation(.easeInOut(duration: 0.6)) {
             rollAngle = 90
         }
-        await pause(0.26)
-        // Edge-on, nothing can be seen: swing round to the other side unanimated.
-        rollAngle = -90
-        await pause(0.03)
-        withAnimation(.easeOut(duration: 0.26)) {
-            rollAngle = 0
-        }
-        await pause(0.28)
+        await pause(0.63)
+        rollAngle = 0
+        await pause(0.05)
 
         var passes: [StepResult] = []
         while passes.count < 6, let pass = cubeFall(dir) {
