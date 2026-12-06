@@ -525,11 +525,11 @@ struct GameStoreTests {
         #expect(GameStore.stageGoal(5) == 2400)
         #expect(GameStore.stageLoot(1).coins == 45)
         #expect(GameStore.stageLoot(1).gems == 1)
-        #expect(GameStore.stageLoot(4).gems == 2)
+        #expect(GameStore.stageLoot(4).gems == 1)
         #expect(!GameStore.stageLoot(4).isChest)
         #expect(GameStore.stageLoot(5).isChest)
         #expect(GameStore.stageLoot(5).coins == 210)
-        #expect(GameStore.stageLoot(5).gems == 5)
+        #expect(GameStore.stageLoot(5).gems == 3)
         #expect(GameStore.stageStars(secondsLeft: 70) == 3)
         #expect(GameStore.stageStars(secondsLeft: 30) == 2)
         #expect(GameStore.stageStars(secondsLeft: 5) == 1)
@@ -775,6 +775,76 @@ struct GameStoreTests {
         #expect(GameStore(defaults: defaults, animated: false).symbolTheme == nil)
         defaults.set(20, forKey: "ff.stage")
         #expect(GameStore(defaults: defaults, animated: false).symbolTheme == "ocean")
+    }
+
+    @Test func gemsBuyHelpAgainstABoss() {
+        let defaults = freshDefaults()
+        defaults.set(24, forKey: "ff.stage")
+        defaults.set(40, forKey: "ff.gems")
+        let store = GameStore(defaults: defaults, animated: false)
+        store.newGame()
+        #expect(store.isBossGame)
+        // A head start banks a share of the score, once.
+        #expect(store.buy(.headStart))
+        #expect(store.state.score == store.stageGoal * GameStore.headStartPercent / 100)
+        #expect(!store.buy(.headStart))
+        #expect(store.gems == 35)
+        // A shield takes the boss's first strike: no hole is bitten.
+        #expect(store.buy(.shield))
+        #expect(store.shieldLeft == GameStore.shieldBlocks)
+        let directions: [Direction] = [.left, .down, .right, .up]
+        var tries = 0
+        while store.shieldEvent == 0, !store.isGameOver, tries < 80 {
+            store.swipe(directions[tries % 4])
+            tries += 1
+        }
+        #expect(store.shieldEvent == 1)
+        #expect(store.bossEvent == 0)
+        #expect(!store.state.blocks.contains { $0.kind == .hole })
+        #expect(store.shieldLeft == GameStore.shieldBlocks - 1)
+        // A crate can be bought in any game; boss help only in a boss stage.
+        let flips = store.boosterCounts[.flip] ?? 0
+        #expect(store.buy(.crate))
+        #expect(store.boosterCounts[.flip] == flips + GameStore.crateBoosters)
+        let plain = GameStore(defaults: freshDefaults(), animated: false)
+        #expect(!plain.canBuy(.shield))
+    }
+
+    @Test func gemsKeepAWinningRunAfterAMiss() {
+        let defaults = freshDefaults()
+        save(GameState(tiles: tiles([[2, 4, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), score: 100, movesUntilRotation: 2, nextID: 10), to: defaults)
+        defaults.set(3, forKey: "ff.stage")
+        defaults.set(4, forKey: "ff.stage.streak")
+        defaults.set(GameStore.streakSaveCost, forKey: "ff.gems")
+        let store = GameStore(defaults: defaults, animated: false)
+        #expect(!store.canSaveStreak)
+        store.swipe(.down)
+        store.tick(GameStore.roundSeconds + 1)
+        #expect(store.isGameOver)
+        #expect(store.stageStreak == 0)
+        #expect(store.lostStreak == 4)
+        #expect(store.canSaveStreak)
+        #expect(store.saveStreak())
+        #expect(store.stageStreak == 4)
+        #expect(store.gems == 0)
+        #expect(!store.saveStreak())
+        #expect(GameStore(defaults: defaults, animated: false).stageStreak == 4)
+    }
+
+    @Test func calmingTheLastGuardianEndsTheStory() {
+        #expect(GameStore.endingStage == 89)
+        let defaults = freshDefaults()
+        let goal = GameStore.stageGoal(88)
+        save(GameState(tiles: tiles([[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), score: goal - 4, movesUntilRotation: 2, nextID: 10), to: defaults)
+        defaults.set(88, forKey: "ff.stage")
+        let store = GameStore(defaults: defaults, animated: false)
+        #expect(GameStore.boss(forStage: 88) == .ufo)
+        store.swipe(.left)
+        #expect(store.isStageWon)
+        #expect(store.stage == 89)
+        #expect(store.endingEvent == 1)
+        // The worlds come round again.
+        #expect(GameStore.worldSkin(GameStore.world(ofStage: 89)) == "neon")
     }
 
     @Test func oneTileCanBeMovedOnItsOwn() {

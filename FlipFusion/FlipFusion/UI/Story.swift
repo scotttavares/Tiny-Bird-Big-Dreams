@@ -14,9 +14,15 @@ enum Story {
         ("story-3", "A spark named Flip", "One small spark fell out with them. Merge the pieces, calm each world's guardian, and help Flip make the Core whole again."),
     ]
 
+    /// The ending, shown when the last guardian is calmed.
+    static let ending: [(art: String, title: String, words: String)] = [
+        ("ending-1", "The Core is whole", "Every guardian is calm and every world turns in harmony again. You did it. Flip is home."),
+        ("ending-1", "A second orbit", "The worlds keep turning, and their guardians will want a rematch. Travel them again: this time they are tougher."),
+    ]
+
     /// Where a scene's film is in the app, if it is there.
-    static func film(_ page: Int) -> URL? {
-        Bundle.main.url(forResource: pages[page].art, withExtension: "mp4")
+    static func film(_ art: String) -> URL? {
+        Bundle.main.url(forResource: art, withExtension: "mp4")
     }
 }
 
@@ -47,6 +53,10 @@ struct MovieLayer: UIViewRepresentable {
 /// one stops on its final picture and waits. "Next" hurries a scene along, and
 /// "Skip" or the last scene's button ends the story.
 struct StoryIntro: View {
+    /// The scenes to tell: the opening unless told otherwise.
+    var pages = Story.pages
+    /// The words on the last scene's button.
+    var lastLabel = "Let's go!"
     let onDone: () -> Void
 
     @State private var page = 0
@@ -56,8 +66,8 @@ struct StoryIntro: View {
     @AppStorage(SoundPlayer.enabledKey) private var soundOn = true
 
     var body: some View {
-        let last = Story.pages.count - 1
-        let shown = Story.pages[min(page, last)]
+        let last = pages.count - 1
+        let shown = pages[min(page, last)]
 
         ZStack {
             Color(hex: 0x070A26)
@@ -81,7 +91,7 @@ struct StoryIntro: View {
                     .id(page)
                     .transition(.opacity)
 
-                    if Story.film(min(page, last)) != nil {
+                    if Story.film(shown.art) != nil {
                         MovieLayer(player: player)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
@@ -138,7 +148,7 @@ struct StoryIntro: View {
                             show(page + 1)
                         }
                     } label: {
-                        Text(page >= last ? "Let's go!" : "Next")
+                        Text(page >= last ? lastLabel : "Next")
                             .font(.system(size: 20, weight: .heavy, design: .rounded))
                             .foregroundStyle(Color.white)
                             .frame(maxWidth: 240)
@@ -183,7 +193,7 @@ struct StoryIntro: View {
         withAnimation(.easeInOut(duration: 0.5)) {
             page = scene
         }
-        if let film = Story.film(scene) {
+        if let film = Story.film(pages[min(scene, pages.count - 1)].art) {
             player.replaceCurrentItem(with: AVPlayerItem(url: film))
             player.isMuted = !soundOn
             player.play()
@@ -224,6 +234,9 @@ struct GuardianBubble: View {
                         .foregroundStyle(Color.white)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text("Tap the coins up top for help in this fight")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.label)
                 }
                 Spacer(minLength: 0)
             }

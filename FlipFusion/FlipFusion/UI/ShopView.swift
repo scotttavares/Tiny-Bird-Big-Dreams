@@ -61,8 +61,25 @@ struct ShopView: View {
 
             ScrollView {
                 VStack(spacing: 10) {
+                    // In a boss stage the help for the fight comes first.
+                    if store.isBossGame {
+                        gemHeading("Boss help", count: store.gems)
+                        ForEach(GameStore.GemItem.allCases.filter(\.isBossHelp)) { item in
+                            gemRow(item)
+                        }
+                        gemHeading("For coins", count: nil)
+                    }
                     ForEach(GameStore.ShopItem.allCases) { item in
                         row(item)
+                    }
+                    gemHeading("For gems", count: store.gems)
+                    gemRow(.crate)
+                    if !store.isBossGame {
+                        Text("Shields and other boss help can be bought here during a boss stage.")
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .foregroundStyle(Theme.label)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 2)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -70,6 +87,118 @@ struct ShopView: View {
             }
         }
         .background(Color(hex: 0x070A26).ignoresSafeArea())
+    }
+
+    private func gemHeading(_ title: String, count: Int?) -> some View {
+        HStack(spacing: 6) {
+            Text(title.uppercased())
+                .font(.system(size: 13, weight: .black, design: .rounded))
+                .foregroundStyle(Theme.counter)
+            Spacer()
+            if let count {
+                Image(systemName: "diamond.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color(hex: 0x8FF0FF))
+                Text("\(count)")
+                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color.white)
+            }
+        }
+        .padding(.top, 8)
+        .padding(.horizontal, 4)
+    }
+
+    private static func gemTitle(_ item: GameStore.GemItem) -> String {
+        switch item {
+        case .shield: return "Shield"
+        case .slow: return "Slow the boss"
+        case .headStart: return "Head start"
+        case .crate: return "Booster crate"
+        }
+    }
+
+    private static func gemLine(_ item: GameStore.GemItem) -> String {
+        switch item {
+        case .shield: return "Blocks the boss's next \(GameStore.shieldBlocks) strikes"
+        case .slow: return "The boss strikes every \(GameStore.slowBossEvery) moves, not every \(GameStore.bossEvery)"
+        case .headStart: return "\(GameStore.headStartPercent)% of the stage's score, banked now"
+        case .crate: return "\(GameStore.crateBoosters) of every booster"
+        }
+    }
+
+    private static func gemSymbol(_ item: GameStore.GemItem) -> String {
+        switch item {
+        case .shield: return "shield.fill"
+        case .slow: return "tortoise.fill"
+        case .headStart: return "flag.checkered"
+        case .crate: return "shippingbox.fill"
+        }
+    }
+
+    private func gemRow(_ item: GameStore.GemItem) -> some View {
+        let isBought = store.bossHelp.contains(item)
+        let canBuy = store.canBuy(item)
+        let title = Self.gemTitle(item)
+        let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            if store.buy(item) {
+                sounds.play(.bonus)
+                notice = title + " bought!"
+            } else {
+                sounds.play(.tick)
+                if isBought {
+                    notice = title + " is already yours for this fight."
+                } else if store.gems < item.price {
+                    notice = "You need \(item.price - store.gems) more gems for that."
+                } else {
+                    notice = title + " only helps during a boss stage."
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: Self.gemSymbol(item))
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(LinearGradient(colors: [Color(hex: 0x8FF0FF), Color(hex: 0xC08CFF)], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(Theme.cellFill))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 17, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Color.white)
+                    Text(Self.gemLine(item))
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundStyle(Theme.label)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    if isBought {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 14, weight: .black))
+                            .foregroundStyle(Color.white)
+                    } else {
+                        Image(systemName: "diamond.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color(hex: 0x8FF0FF))
+                        Text("\(item.price)")
+                            .font(.system(size: 16, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Color.white)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .background(Capsule().fill(isBought ? Color(hex: 0x1F9D63) : Color(hex: 0x4332C8)))
+                .opacity(canBuy || isBought ? 1 : 0.45)
+            }
+            .padding(12)
+            .background(card.fill(Theme.cellFill.opacity(0.5)))
+            .overlay(card.strokeBorder(Theme.glassStroke, lineWidth: 1))
+        }
+        .buttonStyle(BounceButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(title), \(item.price) gems. " + Self.gemLine(item)))
     }
 
     @ViewBuilder

@@ -44,6 +44,9 @@ struct GameScreen: View {
     /// What Flip is cheering, or nil when Flip is out of sight.
     @State private var cheer: String?
     @State private var cheerID = 0
+    /// True once the last guardian is calmed, until the ending has been shown.
+    @State private var endingDue = false
+    @State private var showEnding = false
     @State private var lastCheer = Date.distantPast
     /// The theme of a world just reached, put on as its first stage starts.
     @State private var worldSkin: String?
@@ -388,6 +391,25 @@ struct GameScreen: View {
         .onChange(of: store.bossEvent) { _, _ in
             show(store.lastBossWords, seconds: 2)
         }
+        .onChange(of: store.shieldEvent) { _, _ in
+            sounds.play(.powerup, volume: 0.8)
+            show(store.lastBossWords, seconds: 2)
+        }
+        .onChange(of: store.endingEvent) { _, _ in
+            endingDue = true
+        }
+        .overlay {
+            if showEnding {
+                StoryIntro(pages: Story.ending, lastLabel: "Keep playing") {
+                    withAnimation(.easeOut(duration: 0.35)) {
+                        showEnding = false
+                    }
+                    mapWalks = true
+                    showMap = true
+                }
+                .transition(.opacity)
+            }
+        }
         .onChange(of: store.comboEvent) { _, _ in
             cheerUp(FlipCheer.wild)
         }
@@ -673,11 +695,26 @@ struct GameScreen: View {
                     tease: nextTease,
                     isBest: store.state.score > 0 && store.state.score >= store.best,
                     continueOffer: continueOffer,
+                    streakOffer: store.canSaveStreak ? "Keep your \(store.lostStreak)-stage run" : nil,
+                    onStreak: {
+                        if store.saveStreak() {
+                            sounds.play(.bonus)
+                            show("Winning run kept!", seconds: 1.8)
+                        } else {
+                            show("You need \(GameStore.streakSaveCost) gems for that", seconds: 2)
+                        }
+                    },
                     side: side,
                     scale: scale,
                     onPlayAgain: {
                         // A cleared stage goes to the map, to watch the marker walk on.
-                        if store.isStageWon {
+                        if store.isStageWon, endingDue {
+                            // The last guardian is calm: the story's ending, then the map.
+                            endingDue = false
+                            withAnimation(.easeIn(duration: 0.35)) {
+                                showEnding = true
+                            }
+                        } else if store.isStageWon {
                             mapWalks = true
                             showMap = true
                         } else {
@@ -1179,6 +1216,10 @@ struct GameOverOverlay: View {
     let isBest: Bool
     /// What "Keep going" gives, such as "+30 seconds". nil hides the button.
     let continueOffer: String?
+    /// What keeping a lost winning run says, such as "Keep your 4-stage run".
+    /// nil hides the button.
+    var streakOffer: String?
+    var onStreak: () -> Void = {}
     let side: CGFloat
     let scale: CGFloat
     let onPlayAgain: () -> Void
@@ -1223,7 +1264,8 @@ struct GameOverOverlay: View {
                     BonusCount(total: bonus, label: bonusLabel, scale: scale)
                 }
 
-                if let tease {
+                // The offer to keep a lost run takes the place of what is coming next.
+                if let tease, streakOffer == nil {
                     Text(tease)
                         .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.label)
@@ -1247,6 +1289,31 @@ struct GameOverOverlay: View {
                 }
                 .buttonStyle(BounceButtonStyle())
                 .padding(.top, 6 * scale)
+
+                if let streakOffer {
+                    Button(action: onStreak) {
+                        HStack(spacing: 6 * scale) {
+                            Image(systemName: "flame.fill")
+                                .font(.system(size: 12 * scale, weight: .bold))
+                                .foregroundStyle(Color(hex: 0xFFB02E))
+                            Text(streakOffer)
+                            Image(systemName: "diamond.fill")
+                                .font(.system(size: 12 * scale, weight: .bold))
+                                .foregroundStyle(Color(hex: 0x8FF0FF))
+                            Text("\(GameStore.streakSaveCost)")
+                        }
+                        .font(.system(size: 14 * scale, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 14 * scale)
+                        .frame(height: 34 * scale)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        .overlay(Capsule().strokeBorder(Color(hex: 0xFFB02E, opacity: 0.8), lineWidth: 1.5))
+                    }
+                    .buttonStyle(BounceButtonStyle())
+                    .accessibilityLabel(Text("\(streakOffer) for \(GameStore.streakSaveCost) gems"))
+                }
 
                 if let continueOffer {
                     Button(action: onContinue) {

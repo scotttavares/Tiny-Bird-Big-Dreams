@@ -733,10 +733,11 @@ final class GameStore {
     nonisolated static func stageLoot(_ stage: Int) -> StageLoot {
         let isChest = stage > 0 && stage % 5 == 0
         let coins = min(300, 30 + 15 * stage)
-        let gems = min(8, 1 + stage / 3)
+        // Gems are scarce enough to be worth spending.
+        let gems = min(4, 1 + stage / 6)
         // A boss pays like a chest.
         let isBig = isChest || isBossStage(stage)
-        return StageLoot(stage: stage, coins: isBig ? coins * 2 : coins, gems: isBig ? gems + 3 : gems, isChest: isChest)
+        return StageLoot(stage: stage, coins: isBig ? coins * 2 : coins, gems: isBig ? gems + 2 : gems, isChest: isChest)
     }
 
     /// Stars for the time left when the stage was cleared.
@@ -813,6 +814,9 @@ final class GameStore {
             }
             lastWorldSkin = skin.id
             worldEvent += 1
+            if stage == Self.endingStage {
+                endingEvent += 1
+            }
             // The guardian of the world just finished is calm again, and says so.
             let calmed = Self.boss(forStage: stage - 1)
             lastLoot.opened = calmed.title + ": " + Self.guardianThanks(calmed) + " The " + skin.name + " theme is yours!"
@@ -826,6 +830,7 @@ final class GameStore {
     /// A stage was missed: the winning run is over.
     private func loseStage() {
         guard hasStages, !isStageWon, stageStreak != 0 else { return }
+        lostStreak = stageStreak
         stageStreak = 0
         defaults.set(0, forKey: Key.stageStreak)
     }
@@ -1564,6 +1569,114 @@ final class GameStore {
         }
     }
 
+    // MARK: What gems buy
+
+    /// Something gems buy. All of it makes the game easier; none of it is needed.
+    enum GemItem: String, CaseIterable, Identifiable, Sendable {
+        /// Boss stage only: the boss's next two strikes do nothing.
+        case shield
+        /// Boss stage only: the boss strikes every nine moves, not every six.
+        case slow
+        /// Boss stage only: a share of the stage's score, banked at once.
+        case headStart
+        /// Five of every booster.
+        case crate
+
+        var id: String { rawValue }
+
+        var price: Int {
+            switch self {
+            case .shield: return 8
+            case .slow, .headStart: return 5
+            case .crate: return 20
+            }
+        }
+
+        /// True for the things that only help in a boss stage.
+        var isBossHelp: Bool { self != .crate }
+    }
+
+    static let shieldBlocks = 2
+    static let slowBossEvery = 9
+    /// A head start banks this many hundredths of the boss stage's score.
+    static let headStartPercent = 15
+    static let crateBoosters = 5
+
+    /// The boss help bought for the game on the board. Each can be bought once a game.
+    private(set) var bossHelp: Set<GemItem> = []
+    /// Boss strikes the shield will still block.
+    private(set) var shieldLeft = 0
+    /// Goes up each time the shield blocks a strike.
+    private(set) var shieldEvent = 0
+
+    /// True when the thing can be bought now.
+    func canBuy(_ item: GemItem) -> Bool {
+        guard gems >= item.price else { return false }
+        guard item.isBossHelp else { return true }
+        return isBossGame && !isStageWon && !isGameOver && !bossHelp.contains(item)
+    }
+
+    /// Buys something with gems. Returns false (and changes nothing) when it
+    /// cannot be bought now.
+    @discardableResult
+    func buy(_ item: GemItem) -> Bool {
+        guard canBuy(item) else { return false }
+        gems -= item.price
+        switch item {
+        case .shield:
+            bossHelp.insert(item)
+            shieldLeft = Self.shieldBlocks
+        case .slow:
+            bossHelp.insert(item)
+            bossMovesLeft += Self.slowBossEvery - Self.bossEvery
+        case .headStart:
+            bossHelp.insert(item)
+            // Banked straight onto the score, never enough to clear the stage alone.
+            let bonus = min(stageGoal * Self.headStartPercent / 100, max(0, stageGoal - state.score - 1))
+            state.score += bonus
+            if state.score > best {
+                best = state.score
+            }
+        case .crate:
+            for booster in Booster.allCases {
+                boosterCounts[booster, default: 0] += Self.crateBoosters
+            }
+        }
+        shopEvent += 1
+        save()
+        return true
+    }
+
+    // MARK: Keeping a winning run
+
+    /// Gems it costs to keep a winning run after a missed stage.
+    static let streakSaveCost = 3
+    /// The run a missed stage has just ended, until the next game starts.
+    private(set) var lostStreak = 0
+
+    /// True when a run worth keeping has just been lost.
+    var canSaveStreak: Bool { lostStreak >= 2 && isGameOver && !isStageWon }
+
+    /// Spends gems to keep the winning run a missed stage ended. Returns false
+    /// (and changes nothing) when there is none to keep or the gems are short.
+    @discardableResult
+    func saveStreak() -> Bool {
+        guard canSaveStreak, gems >= Self.streakSaveCost else { return false }
+        gems -= Self.streakSaveCost
+        stageStreak = lostStreak
+        lostStreak = 0
+        defaults.set(stageStreak, forKey: Key.stageStreak)
+        save()
+        return true
+    }
+
+    // MARK: The ending
+
+    /// The stage after the last world's boss: reaching it is the end of the story.
+    nonisolated static let endingStage = worldSkins.count * worldSize + 1
+    /// Goes up when the last guardian is calmed and the Core is whole.
+    private(set) var endingEvent = 0
+
     // MARK: Bosses
 
     /// What a boss does to the board when its turn comes.
@@ -1671,8 +1784,15 @@ final class GameStore {
         guard isBossGame, !isStageWon else { return }
         bossMovesLeft -= 1
         guard bossMovesLeft <= 0 else { return }
-        bossMovesLeft = Self.bossEvery
+        bossMovesLeft = bossHelp.contains(.slow) ? Self.slowBossEvery : Self.bossEvery
         let critter = Self.boss(forStage: stage)
+        // A shield takes the strike.
+        if shieldLeft > 0 {
+            shieldLeft -= 1
+            lastBossWords = "Your shield blocked the " + critter.title + "!"
+            shieldEvent += 1
+            return
+        }
         switch Self.bossMove(critter) {
         case .bite:
             guard state.blocks.count < GameEngine.maxBlocks,
@@ -2310,6 +2430,9 @@ final class GameStore {
         stageCount = 0
         movesLeft = 0
         bossMovesLeft = Self.bossEvery
+        bossHelp = []
+        shieldLeft = 0
+        lostStreak = 0
         if mode == .timed, case .moves(_, let moves) = Self.goal(forStage: stage) {
             movesLeft = moves
         }
