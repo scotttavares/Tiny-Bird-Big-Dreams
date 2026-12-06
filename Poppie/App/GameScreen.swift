@@ -112,7 +112,7 @@ struct HUDBar: View {
                 .accessibilityLabel(model.soundLabel)
             }
             HStack(spacing: 4) {
-                stat("Score", grouped(h.score), Color(hex: "#f472b6"))
+                stat("Score", h.scoreText ?? grouped(h.score), Color(hex: "#f472b6"))
                 stat("Combo", "×\(h.mult)", Color(hex: "#fbbf24"))
                 stat(h.thirdLabel, h.third, Color(hex: "#a78bfa"))
                 stat(h.timeLabel, h.time, Color(hex: h.timeLow ? "#f87171" : "#34d399"))
@@ -219,9 +219,9 @@ struct MenuCard: View {
         ScrollView {
             VStack(spacing: 12) {
                 header
-                if let s = model.summary, s.played { summaryRow(s) }
+                if let s = model.summary, s.played, s.showStats { summaryRow(s) }
                 modePicker
-                Button(model.engine.challenge != nil && model.summary?.challengeWon == false ? "Retry Challenge" : model.summary?.played == true && model.summary?.mode == model.mode ? "Play Again" : "Start") { model.start() }
+                Button(startLabel) { model.start() }
                     .buttonStyle(BigButton())
                 HStack(spacing: 8) {
                     Button { panel = .story } label: {
@@ -259,6 +259,14 @@ struct MenuCard: View {
         .onAppear { name = p.data.name }
     }
 
+    private var startLabel: String {
+        let again = model.summary?.played == true && model.summary?.mode == model.mode
+        if model.mode == .race { return again ? "Race Again" : "Start Race" }
+        if model.mode == .duel { return again ? "Rematch" : "Start Duel" }
+        if model.engine.challenge != nil && model.summary?.challengeWon == false { return "Retry Challenge" }
+        return again ? "Play Again" : "Start"
+    }
+
     private var header: some View {
         VStack(spacing: 6) {
             Text(model.summary?.title ?? "Ready, \(p.data.name)?")
@@ -274,7 +282,7 @@ struct MenuCard: View {
             HStack(spacing: 6) {
                 tile("Pops", "\(s.hits)"); tile("Accuracy", "\(s.accuracy)%"); tile("Streak", "\(s.bestStreak)"); tile("Bullseyes", "\(s.bullseyes)"); tile("Earned", "+\(s.sparks) ⚡")
             }
-            if s.score > 0 {
+            if s.score > 0 && s.canShare {
                 Button { panel = .share } label: { Label(s.code.isEmpty ? "Share score" : "Share and challenge", systemImage: "square.and.arrow.up") }
                     .buttonStyle(PillButton(color: Color(hex: "#fdba74")))
             }
@@ -298,6 +306,15 @@ struct MenuCard: View {
                         .buttonStyle(PillButton(filled: m == model.mode, color: m == model.mode ? model.accent : .white))
                         .frame(maxWidth: .infinity)
                         .accessibilityAddTraits(m == model.mode ? .isSelected : [])
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(GameData.versusModes, id: \.self) { m in
+                    Button { model.pick(m) } label: {
+                        Text(m == .race ? "Race · vs 3 rivals" : "Duel · 2 players").lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PillButton(filled: m == model.mode, color: m == model.mode ? model.accent : Color(hex: "#fdba74")))
+                    .accessibilityAddTraits(m == model.mode ? .isSelected : [])
                 }
             }
             if model.summary != nil {

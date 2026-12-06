@@ -10,6 +10,13 @@ struct BoardEntry: Codable, Equatable {
 
 struct MissionState: Codable, Equatable { var id: String; var p: Int }
 
+/// How the player has done in Rival Races. The rating sets how fast the rivals run next time.
+struct RaceState: Codable, Equatable {
+    var rating = 0.1
+    var wins = 0
+    var races = 0
+}
+
 struct DailyState: Codable, Equatable {
     var date: String
     var best = 0
@@ -41,6 +48,7 @@ struct SaveData: Codable, Equatable {
     var eq: [String: String] = [:]
     var loginLast = ""
     var loginDay = 0
+    var race = RaceState()
 
     init() {}
 
@@ -55,6 +63,7 @@ struct SaveData: Codable, Equatable {
         daily = (try? c.decodeIfPresent(DailyState.self, forKey: .daily)) ?? nil
         streakCount = get(.streakCount, 0); streakLast = get(.streakLast, ""); games = get(.games, 0); pops = get(.pops, 0)
         stars = get(.stars, d.stars); own = get(.own, d.own); eq = get(.eq, d.eq); loginLast = get(.loginLast, ""); loginDay = get(.loginDay, 0)
+        race = get(.race, d.race)
     }
 }
 
@@ -87,7 +96,8 @@ final class Profile {
         data.themes = unique(["cyber", "christmas"] + data.themes).filter { themeIDs.contains($0) }
         data.badges = unique(data.badges).filter { id in GameData.badges.contains { $0.id == id } }
         data.sparks = max(0, data.sparks)
-        if !GameData.pickerModes.contains(data.mode) { data.mode = .arcade }
+        if !GameData.pickerModes.contains(data.mode) && !data.mode.isVersus { data.mode = .arcade }
+        data.race.rating = data.race.rating.isFinite ? clamp(data.race.rating, 0, 2.5) : 0.1
         for kind in ItemKind.allCases {
             let ids = GameData.items[kind]!.map { $0.id }
             data.own[kind.rawValue] = unique([ids[0]] + (data.own[kind.rawValue] ?? [])).filter { ids.contains($0) }
