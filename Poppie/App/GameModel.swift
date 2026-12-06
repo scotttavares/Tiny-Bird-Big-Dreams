@@ -4,6 +4,8 @@ import UIKit
 /// What the bar above the stage shows. Published only when it changes.
 struct HUD: Equatable {
     var score = 0
+    /// Set when the score is not one number, as in a Duel ("320–410").
+    var scoreText: String? = nil
     var mult = 1
     var thirdLabel = "Best"
     var third = "0"
@@ -145,7 +147,7 @@ final class GameModel: ObservableObject {
     private var musicMood: Int {
         if splash { return 4 }
         switch engine.state {
-        case .playing: return engine.feverT > 0 ? 3 : 2
+        case .playing: return engine.versus?.tense == true || engine.feverT > 0 ? 3 : 2
         case .countdown: return 1
         default: return 0
         }
@@ -184,6 +186,24 @@ final class GameModel: ObservableObject {
         h.mult = engine.mult
         h.sparks = profile.data.sparks
         let inRound = engine.state != .menu
+        let showing = inRound ? engine.mode : mode
+        if showing.isVersus { // Race and Duel keep their own numbers
+            let v = engine.versus, race = showing == .race
+            let target = VersusGame.target(showing)
+            if let v = v {
+                h.score = v.sides[0].score
+                h.mult = v.sides.count > 1 ? 1 : v.sides[0].mult
+                if v.sides.count > 1 { h.scoreText = "\(v.sides[0].score)–\(v.sides[1].score)" }
+            } else { h.score = 0; h.mult = 1 }
+            h.thirdLabel = race ? "Wins" : "Goal"
+            h.third = race ? "\(profile.data.race.wins)" : grouped(target)
+            h.timeLabel = race ? "Place" : "Time"
+            h.time = race ? (v.map { VersusGame.places[min(3, $0.place - 1)] } ?? "–") : "\(Int(v?.t ?? 0))s"
+            h.feverText = "\(race ? "RACE" : "FIRST") TO \(grouped(target))"
+            h.feverFill = v.map { g in clamp(Double(g.sides.map { $0.score }.max() ?? 0) / Double(target), 0, 1) } ?? 0
+            if h != hud { hud = h }
+            return
+        }
         if inRound, let lv = engine.level {
             h.thirdLabel = "Goal"
             h.third = "\(min(engine.storyValue, lv.t[2]))/\(lv.t[0])"

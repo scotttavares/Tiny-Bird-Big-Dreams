@@ -220,6 +220,8 @@ struct HelpSheet: View {
         ("Traps", "Never tap these. Bomb: points and time. Poison: drains Fever. Ink: blots the stage. Thief: takes a tenth of your score."),
         ("Boss", "Takes three hits, then drops a prize. Tap the prize before its ring runs out. Some Bosses split, some bring fakes with broken rings, some are circled by bombs."),
         ("Survival", "No clock, three lives. Choose a perk every 15 pops."),
+        ("Race", "Run against three rivals to 3,000 points. Orange ? orbs hand you a random power-up: freeze, ink, rob or zap your rivals, or shield and double yourself. They will do the same to you."),
+        ("Duel", "Two players on one device, first to 1,500. Each of you takes half the screen. Pop ? orbs to ink, shrink, freeze or bomb the other side."),
         ("Sparks ⚡", "Earned every round and spent in the Vault on themes, hats, orb skins and pop effects."),
         ("Challenge codes", "After a round, share your code. A friend who enters it plays the exact same orbs and tries to beat your score.")
     ]

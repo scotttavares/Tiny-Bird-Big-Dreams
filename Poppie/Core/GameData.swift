@@ -3,7 +3,10 @@ import Foundation
 // The fixed content of the game: modes, story levels, perks, missions, themes, badges and prizes.
 
 enum ModeID: String, Codable, CaseIterable {
-    case chill, arcade, insane, survival, daily, story
+    case chill, arcade, insane, survival, daily, story, race, duel
+
+    /// Race and Duel run on their own small rule set (see Versus.swift).
+    var isVersus: Bool { self == .race || self == .duel }
 }
 
 struct ModeConfig {
@@ -18,6 +21,7 @@ struct ModeConfig {
 
 enum OrbKind: String, Codable {
     case normal, gold, ice, split, mini, boss, fuse, flip, decoy
+    case power      // the orange ? orb in Race and Duel
 }
 
 enum TrapKind: String, Codable, CaseIterable {
@@ -109,6 +113,7 @@ struct RoundReport {
     var mode: ModeID = .arcade
     var score = 0, pops = 0, acc = 0, streak = 0, bull = 0
     var gold = 0, ice = 0, boss = 0, fever = 0, sweep = 0, bombs = 0, perks = 0, fuse = 0, flip = 0
+    var raceWin = 0, zaps = 0
 
     func value(_ goal: GoalKind) -> Int {
         switch goal {
@@ -177,8 +182,12 @@ enum GameData {
         .insane: ModeConfig(label: "Insane", time: 15, radius: 33, ttl: 1.5, bomb: 0.55, speed: 105, blurb: "15 seconds, small fast orbs, bombs everywhere."),
         .survival: ModeConfig(label: "Survival", time: 0, radius: 38, ttl: 2.4, bomb: 0.4, speed: 70, blurb: "No clock. Three lives: lose one for every orb that escapes or bomb you hit. Pick a perk every 15 pops."),
         .daily: ModeConfig(label: "Daily", time: 30, radius: 38, ttl: 2.1, bomb: 0.35, speed: 75, blurb: ""),
-        .story: ModeConfig(label: "Story", time: 20, radius: 38, ttl: 2.1, bomb: 0, speed: 75, blurb: "")
+        .story: ModeConfig(label: "Story", time: 20, radius: 38, ttl: 2.1, bomb: 0, speed: 75, blurb: ""),
+        .race: ModeConfig(label: "Race", time: 0, radius: 38, ttl: 2.1, bomb: 0.25, speed: 75, blurb: "First to 3,000 points against three rivals. Pop the orange ? orbs for power-ups, and watch out for theirs."),
+        .duel: ModeConfig(label: "Duel", time: 0, radius: 32, ttl: 2.1, bomb: 0.25, speed: 70, blurb: "Two players, one screen, first to 1,500. Each of you takes half. Pop ? orbs to ink, shrink, freeze or bomb the other side.")
     ]
+    /// Race and Duel, offered on their own row under the main picker.
+    static let versusModes: [ModeID] = [.race, .duel]
     /// The modes offered on the main picker.
     static let pickerModes: [ModeID] = [.chill, .arcade, .insane, .survival]
     /// Modes that keep a local leaderboard.
@@ -267,6 +276,8 @@ enum GameData {
         MissionDef(id: "surv40", text: "Pop 40 orbs in one Survival run", goal: 40, reward: 20, round: true) { $0.mode == .survival ? $0.pops : 0 },
         MissionDef(id: "perk3", text: "Take 3 perks in one Survival run", goal: 3, reward: 20, round: true) { $0.perks },
         MissionDef(id: "boss2", text: "Crack 2 Boss orbs", goal: 2, reward: 15, round: false) { $0.boss },
+        MissionDef(id: "racewin", text: "Win a Rival Race", goal: 1, reward: 20, round: false) { $0.raceWin },
+        MissionDef(id: "zap3", text: "Hit rivals with 3 power-ups in Race", goal: 3, reward: 15, round: false) { $0.zaps },
         MissionDef(id: "fever3", text: "Trigger Fever 3 times", goal: 3, reward: 15, round: false) { $0.fever },
         MissionDef(id: "pops150", text: "Pop 150 orbs", goal: 150, reward: 20, round: false) { $0.pops },
         MissionDef(id: "ice5", text: "Pop 5 ice orbs", goal: 5, reward: 10, round: false) { $0.ice },
@@ -295,7 +306,8 @@ enum GameData {
         BadgeDef(id: "dead_centre", label: "Dead Center", desc: "Land 5 bullseyes in a row"),
         BadgeDef(id: "clean_sweep", label: "Clean Sweep", desc: "Pop all 3 orbs from one Splitter"),
         BadgeDef(id: "survivor", label: "Survivor", desc: "Pop 40 orbs in one Survival run"),
-        BadgeDef(id: "centurion", label: "Centurion", desc: "Pop 500 orbs across all rounds")
+        BadgeDef(id: "centurion", label: "Centurion", desc: "Pop 500 orbs across all rounds"),
+        BadgeDef(id: "champion", label: "Champion", desc: "Win 3 Rival Races")
     ]
 
     static let bonusItems: [BonusItem] = [

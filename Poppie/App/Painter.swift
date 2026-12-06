@@ -152,6 +152,8 @@ struct Painter {
                 let a = -.pi / 2 + Double(i) * .pi * 2 / 3
                 ctx.fill(circle(o.x + cos(a) * r * 0.36, o.y + sin(a) * r * 0.36, r * 0.17), with: .color(Color(hex: "#2e1065")))
             }
+        case .power:
+            label(ctx, "?", o.x, o.y, r * 1.05, Color(hex: "#431407"))
         case .normal, .mini:
             let er = r * 0.36 * engine.bullseyeScale // the bullseye: a lit pearl with a ring
             ctx.fill(circle(o.x, o.y, er + 2), with: .color(.white.opacity(0.25)))
@@ -374,6 +376,111 @@ struct Painter {
         if !held.isEmpty { chip(ctx, held.joined(separator: " · "), 12, H - 20, Color(hex: "#cbd5e1")) }
     }
 
+    // MARK: Race and Duel
+
+    /// A rival's face for the race lanes: a small ball with eyes, dimmed while stunned or slowed.
+    private func drawRival(_ base: GraphicsContext, _ hex: String, _ x: Double, _ y: Double, _ r: Double, dim: Bool = false) {
+        var ctx = base
+        if dim { ctx.opacity = 0.45 }
+        ctx.fill(circle(x, y, r), with: .color(Color(hex: hex)))
+        ctx.stroke(circle(x, y, r), with: .color(.white.opacity(0.55)), lineWidth: max(1, r * 0.14))
+        for side in [-1.0, 1.0] {
+            ctx.fill(circle(x + side * r * 0.36, y - r * 0.12, r * 0.24), with: .color(.white))
+            ctx.fill(circle(x + side * r * 0.36 + r * 0.08, y - r * 0.1, r * 0.11), with: .color(Color(hex: "#0b0f19")))
+        }
+        ctx.stroke(arc(x, y + r * 0.1, r * 0.42, 0.25 * .pi, 0.75 * .pi), with: .color(Color(hex: "#0b0f19").opacity(0.8)), style: StrokeStyle(lineWidth: max(1, r * 0.12), lineCap: .round))
+    }
+
+    /// One lane per racer, so every character stays readable.
+    private func drawRankBar(_ ctx: GraphicsContext, _ v: VersusGame) {
+        let me = v.sides[0], x0 = 78.0, x1 = W - 30, lane = 21.0
+        var racers: [Racer] = [me]
+        for b in v.bots { racers.append(b) }
+        for (i, q) in racers.enumerated() {
+            let mine = q === me, y = 15 + Double(i) * lane
+            ctx.stroke(line([(x0, y), (x1, y)]), with: .color(.white.opacity(mine ? 0.3 : 0.16)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            for k in 0..<4 { // the finish flag
+                ctx.fill(Path(CGRect(x: x1 + 6 + Double(k % 2) * 5, y: y - 5 + Double(k / 2) * 5, width: 5, height: 5)), with: .color((k == 0 || k == 3) ? .white.opacity(0.85) : .white.opacity(0.25)))
+            }
+            ctx.draw(Text(mine ? "YOU" : q.name).font(rounded(11, .bold)).foregroundStyle(mine ? Color.white : Color(hex: q.color)), at: CGPoint(10, y), anchor: .leading)
+            let x = x0 + (x1 - x0) * clamp(q.points / Double(v.target), 0, 1)
+            if mine {
+                stamp(ctx, q.color, x, y, 9)
+                ctx.stroke(circle(x, y, 9), with: .color(.white), lineWidth: 2)
+                ctx.fill(circle(x, y, 3), with: .color(.white))
+            } else if let b = q as? Rival {
+                drawRival(ctx, b.color, x, y, 8.5, dim: b.stunT > 0 || b.slowT > 0)
+                if b.shield > 0 { ctx.stroke(circle(x, y, 11.5), with: .color(Color(hex: "#4ade80")), lineWidth: 1.5) }
+            }
+        }
+    }
+
+    private func drawVersus(_ base: GraphicsContext, _ v: VersusGame) {
+        let duel = v.kind == .duel
+        for sd in v.sides {
+            let r = sd.rect, cx = r.x + r.w / 2, cy = r.y + r.h / 2
+            var ctx = base
+            if sd.flip { ctx.translateBy(x: cx, y: cy); ctx.rotate(by: .radians(.pi)); ctx.translateBy(x: -cx, y: -cy) }
+            ctx.clip(to: Path(CGRect(x: r.x, y: r.y, width: r.w, height: r.h)))
+            if engine.state == .playing {
+                if let b = sd.bomb { drawTrap(ctx, b) }
+                for o in sd.orbs { drawOrb(ctx, o) }
+            }
+            if sd.inkT > 0 {
+                var ink = ctx
+                ink.opacity = min(1, sd.inkT / 0.7) * 0.94
+                let dark = Color(hex: "#12061f")
+                for k in sd.ink {
+                    ink.fill(circle(k.x, k.y, k.r), with: .color(dark))
+                    for i in 0..<4 { ink.fill(circle(k.x + cos(k.a + Double(i) * 1.7) * k.r * 0.95, k.y + sin(k.a + Double(i) * 1.7) * k.r * 0.95, k.r * 0.34), with: .color(dark)) }
+                }
+            }
+            if sd.freezeT > 0 {
+                ctx.fill(Path(CGRect(x: r.x, y: r.y, width: r.w, height: r.h)), with: .color(Color(red: 103 / 255, green: 232 / 255, blue: 249 / 255).opacity(0.24)))
+                label(ctx, "FROZEN", cx, cy, 34, Color(hex: "#cffafe"))
+            }
+            if duel {
+                ctx.fill(Path(CGRect(x: r.x, y: r.y, width: r.w, height: 4)), with: .color(Color(hex: "#94a3b8").opacity(0.25)))
+                ctx.fill(Path(CGRect(x: r.x, y: r.y, width: r.w * clamp(Double(sd.score) / Double(v.target), 0, 1), height: 4)), with: .color(Color(hex: sd.color)))
+                ctx.draw(Text("\(sd.name)   \(sd.score) / \(v.target)   x\(sd.mult)").font(rounded(14, .semibold)).foregroundStyle(Color(hex: sd.color)), at: CGPoint(r.x + 12, r.y + 18), anchor: .leading)
+            }
+            var held: [String] = []
+            if sd.shield > 0 { held.append(sd.shield > 1 ? "Shield ×\(sd.shield)" : "Shield") }
+            if sd.boostT > 0 { held.append("Double \(Int(sd.boostT.rounded(.up)))s") }
+            if sd.shrinkT > 0 { held.append("Shrunk \(Int(sd.shrinkT.rounded(.up)))s") }
+            if !held.isEmpty {
+                let text = ctx.resolve(Text(held.joined(separator: " · ")).font(rounded(13, .semibold)).foregroundStyle(Color(hex: "#cbd5e1")))
+                let size = text.measure(in: CGSize(width: max(40, r.w - 40), height: 40))
+                ctx.fill(Path(roundedRect: CGRect(x: r.x + 12, y: r.y + r.h - 33, width: size.width + 16, height: 22), cornerRadius: 6), with: .color(Color(hex: "#05080f").opacity(0.62)))
+                ctx.draw(text, in: CGRect(x: r.x + 20, y: r.y + r.h - 22 - size.height / 2, width: size.width, height: size.height))
+            }
+            for p in sd.popups {
+                var k = ctx
+                k.opacity = min(1, max(0, p.life) * 1.6)
+                let dark = k.resolve(Text(p.text).font(rounded(p.size, .semibold)).foregroundStyle(Color(hex: "#05080f").opacity(0.75)))
+                for d in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)] { k.draw(dark, at: CGPoint(p.x + d.0, p.y + d.1), anchor: .center) }
+                k.draw(Text(p.text).font(rounded(p.size, .semibold)).foregroundStyle(Color(hex: p.color)), at: CGPoint(p.x, p.y), anchor: .center)
+            }
+        }
+        if duel {
+            let a = v.sides[0].rect, seam = Color(hex: "#f8fafc").opacity(0.35)
+            if v.sides[1].flip { base.fill(Path(CGRect(x: 0, y: a.y - 1, width: W, height: 2)), with: .color(seam)) }
+            else { base.fill(Path(CGRect(x: a.w - 1, y: 0, width: 2, height: H)), with: .color(seam)) }
+        } else {
+            drawRankBar(base, v)
+            if engine.state == .countdown { // meet today's rivals
+                let top = H / 2 + 150
+                for (i, b) in v.bots.enumerated() {
+                    let y = top + Double(i) * 46
+                    if y > H - 20 { break }
+                    drawRival(base, b.color, W / 2 - 120, y, 15)
+                    base.draw(Text(b.name).font(rounded(15, .semibold)).foregroundStyle(Color(hex: b.color)), at: CGPoint(W / 2 - 94, y - 8), anchor: .leading)
+                    base.draw(Text(b.tag).font(rounded(12, .semibold)).foregroundStyle(Color(hex: "#cbd5e1")), at: CGPoint(W / 2 - 94, y + 10), anchor: .leading)
+                }
+            }
+        }
+    }
+
     func draw(_ root: GraphicsContext) {
         var ctx = root
         if fx.shakeT > 0 {
@@ -387,7 +494,9 @@ struct Painter {
         drawBackdrop(ctx)
 
         let live = engine.state == .playing || engine.state == .perk
-        if live {
+        if let v = engine.versus {
+            drawVersus(ctx, v)
+        } else if live {
             if let b = engine.trap { drawTrap(ctx, b) }
             for o in engine.orbs { drawOrb(ctx, o) }
             if engine.inkT > 0 {
@@ -463,7 +572,7 @@ struct Painter {
             root.fill(full, with: .radialGradient(Gradient(colors: [c.opacity(0), c.opacity(a)]), center: CGPoint(W / 2, H / 2), startRadius: min(W, H) * 0.35, endRadius: max(W, H) * 0.75))
         }
         if fx.flashT > 0 { root.fill(full, with: .color(fx.flashColor.opacity(fx.flashT / 0.18 * 0.22))) }
-        if engine.state == .playing { drawChips(root) }
+        if engine.state == .playing && engine.versus == nil { drawChips(root) }
         if let sc = engine.showcase, engine.state == .playing { drawShowcase(root, sc) }
         if engine.state == .countdown {
             let n = Int((engine.countdown / engine.cdStep).rounded(.up))

@@ -11,6 +11,8 @@ final class Orb {
     var color: String
     var age: Double
     var hp = 0
+    /// Shrunk by a rival in Race and Duel; 1 everywhere else.
+    var scale = 1.0
     var group: Int?
 
     init(id: Int, kind: OrbKind, x: Double, y: Double, vx: Double = 0, vy: Double = 0, maxR: Double, minR: Double, ttl: Double, color: String, age: Double = 0) {
@@ -26,8 +28,8 @@ final class Orb {
 
     var radius: Double {
         let g = min(1, age / 0.16), k = g - 1
-        let scale = g < 1 ? max(0.2, 1 + 2.7 * k * k * k + 1.7 * k * k) : 1 // ease-out-back pop-in
-        return (minR + (maxR - minR) * clamp(life / ttl, 0, 1)) * scale
+        let pop = g < 1 ? max(0.2, 1 + 2.7 * k * k * k + 1.7 * k * k) : 1 // ease-out-back pop-in
+        return (minR + (maxR - minR) * clamp(life / ttl, 0, 1)) * pop * scale
     }
 }
 
@@ -88,6 +90,10 @@ struct RoundSummary {
     var storyIndex: Int? = nil
     var code = ""
     var challengeWon: Bool? = nil
+    /// False for a Duel, which has two players and so no single set of pops, accuracy and sparks to show.
+    var showStats = true
+    /// False for Race and Duel: there is no score card or code to send.
+    var canShare = true
 }
 
 /// One player's round: spawning, scoring, traps, bosses, Fever, perks and the story goals.
@@ -95,7 +101,10 @@ final class GameEngine {
     let profile: Profile
     var events: [GameEvent] = []
 
-    var width = 390.0, height = 600.0
+    var width = 390.0 { didSet { versus?.layout(width: width, height: height) } }
+    var height = 600.0 { didSet { versus?.layout(width: width, height: height) } }
+    /// The Race or Duel in progress, if that is what this round is.
+    private(set) var versus: VersusGame?
     private(set) var state = GameState.menu
     var paused = false
     private(set) var mode = ModeID.arcade
@@ -192,7 +201,9 @@ final class GameEngine {
         mode = m
         storyIndex = i
         resetRound()
-        startBest = mode == .story ? 0 : profile.best(mode)
+        versus = mode.isVersus ? VersusGame(kind: mode, playerName: profile.data.name, accent: GameData.theme(themeID).accent, colors: GameData.theme(themeID).colors,
+                                            rating: profile.data.race.rating, width: width, height: height, emit: { [unowned self] e in self.events.append(e) }) : nil
+        startBest = mode == .story || mode.isVersus ? 0 : profile.best(mode)
         paused = false
         state = .countdown
         cdStep = roundsPlayed > 0 ? 0.3 : 0.5 // replays get going faster
@@ -237,12 +248,15 @@ final class GameEngine {
             if countdown <= 0 {
                 state = .playing
                 tone(880, 0.22, 0.22, .triangle, 1320)
-                syncOrbs()
+                if let v = versus { v.start() } else { syncOrbs() }
             } else if Int((countdown / cdStep).rounded(.up)) != before {
                 tone(440, 0.1, 0.18, .triangle)
             }
         case .playing:
-            if holdT > 0 { holdT -= dt } else { update(dt) }
+            if let v = versus {
+                v.update(dt)
+                if v.finished { endVersus(quit: false) }
+            } else if holdT > 0 { holdT -= dt } else { update(dt) }
         case .perk:
             perkLock -= dt
         case .menu:
@@ -255,6 +269,7 @@ final class GameEngine {
     /// Ends the round now. From the pause menu this is "quit"; a countdown that is abandoned does not count as played.
     func endRound() {
         guard state != .menu else { return }
+        if versus != nil { endVersus(quit: true); return }
         let played = state == .playing || state == .perk
         state = .menu
         paused = false
@@ -322,6 +337,66 @@ final class GameEngine {
         if record || s.cleared { fanfare([523, 659, 784, 1047, 1319]); flash("#facc15") } else if played { tone(330, 0.3, 0.2, .triangle, 165) }
         mood = !played ? .idle : (record || s.cleared || s.challengeWon == true) ? .happy : mode == .story ? .sad : .idle
         moodT = 0
+        lastSummary = s
+        emit(.ended(s))
+    }
+
+    /// Ends a Race or Duel. Leaving from the pause menu abandons it: nothing is paid and nothing is counted.
+    private func endVersus(quit: Bool) {
+        guard let v = versus else { return }
+        let ran = state == .playing && !quit
+        versus = nil
+        state = .menu
+        paused = false
+        for sd in v.sides { for o in sd.orbs { let p = sd.flip ? v.mirror(sd, o.x, o.y) : (o.x, o.y); burst(p.0, p.1, o.color, 8) } }
+
+        let a = v.sides[0]
+        var s = RoundSummary()
+        s.played = ran; s.mode = v.kind; s.label = cfg.label
+        s.score = a.score; s.hits = a.hits; s.accuracy = a.accuracy; s.bestStreak = a.best; s.bullseyes = a.bull
+        s.canShare = false
+        var won = false
+        if v.kind == .race {
+            let order = v.ranking()
+            let place = v.place
+            won = ran && place == 1
+            if ran {
+                let earned = [30, 15, 8, 4][place - 1]
+                profile.data.sparks += earned
+                profile.data.race.races += 1
+                // Rivals learn your pace: half of the new rating comes from how fast you actually scored, then a nudge for where you placed.
+                let paceRating = (Double(a.score) / max(5, v.t) * 0.85 - 26) / 40
+                profile.data.race.rating = clamp(profile.data.race.rating * 0.5 + paceRating * 0.5 + [0.06, 0, -0.1, -0.18][place - 1], 0, 2.5)
+                if won {
+                    profile.data.race.wins += 1
+                    if profile.data.race.wins >= 3 { profile.unlockBadge("champion") }
+                }
+                profile.data.games += 1
+                profile.data.pops += a.hits
+                if profile.data.pops >= 500 { profile.unlockBadge("centurion") }
+                var r = RoundReport()
+                r.mode = .race; r.score = a.score; r.pops = a.hits; r.acc = a.accuracy; r.streak = a.best; r.bull = a.bull
+                r.raceWin = won ? 1 : 0; r.zaps = a.sent
+                s.sparks = earned + profile.scoreMissions(r)
+            }
+            s.title = !ran ? "Race abandoned" : won ? "You won the race!" : "\(VersusGame.places[place - 1]) place"
+            s.desc = order.enumerated().map { i, q in
+                "\(i + 1). \(q === a ? "You" : q.name) " + (q.finishT.map { String(format: "%.1fs", $0) } ?? "\(Int(q.points.rounded())) pts")
+            }.joined(separator: " · ")
+        } else {
+            let b = v.sides[1]
+            won = ran
+            s.showStats = false
+            if ran {
+                profile.data.games += 1
+                profile.data.pops += a.hits + b.hits
+            }
+            s.title = ran ? "\(v.duelWinner.name) wins!" : "Duel ended"
+            s.desc = "Player 1 \(a.score), Player 2 \(b.score)." + (ran ? " Best of three?" : "")
+        }
+        if ran { roundsPlayed += 1; profile.persist() }
+        if won { fanfare([523, 659, 784, 1047, 1319]); flash("#facc15") } else if ran { tone(330, 0.3, 0.2, .triangle, 165) }
+        mood = .idle; moodT = 0
         lastSummary = s
         emit(.ended(s))
     }
@@ -604,6 +679,7 @@ final class GameEngine {
         case .boss: base = 250
         case .fuse: base = 40
         case .decoy: base = 0
+        case .power: base = 20
         }
         let feverMul = feverT > 0 ? 2 : 1
         let pts = Int((base * (bull ? 1.5 : 1) * Double(mult) * Double(feverMul) * (1 + 0.2 * Double(perk("greed")))).rounded())
@@ -789,6 +865,7 @@ final class GameEngine {
     func tap(x: Double, y: Double) {
         guard state == .playing, !paused else { return }
         emit(.ring(x: x, y: y, color: "#ffffff")) // every touch leaves a ripple
+        if let v = versus { v.tap(x: x, y: y); return }
         if let p = pickup, hypot(x - p.x, y - p.y) <= 44 { captureBonus(); return } // grabbing a prize is not a pop: no tap or streak change
         clicks += 1
         var target: Orb?, best = Double.infinity

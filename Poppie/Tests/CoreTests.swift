@@ -254,4 +254,149 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(e.lastSummary?.played, false)
         XCTAssertEqual(p.data.games, 0)
     }
+
+    // MARK: Race and Duel
+
+    /// Runs a Race or Duel with Player 1 tapping the middle of their orb every few ticks.
+    private func playVersus(_ e: GameEngine, mode: ModeID, maxSeconds: Double = 300) {
+        e.start(mode: mode)
+        var t = 0.0, n = 0
+        while e.state != .menu && t < maxSeconds {
+            e.tick(1.0 / 60)
+            t += 1.0 / 60; n += 1
+            if e.state == .playing && n % 9 == 0, let o = e.versus?.sides[0].orbs.first { e.tap(x: o.x, y: o.y) }
+            e.events.removeAll(keepingCapacity: true)
+        }
+    }
+
+    func testRaceRunsToAPlaceAndPays() {
+        let p = makeProfile()
+        let e = GameEngine(profile: p)
+        playVersus(e, mode: .race)
+        XCTAssertEqual(e.state, .menu)
+        XCTAssertNil(e.versus)
+        let s = e.lastSummary
+        XCTAssertEqual(s?.mode, .race)
+        XCTAssertEqual(s?.played, true)
+        XCTAssertEqual(s?.canShare, false)
+        XCTAssertGreaterThanOrEqual(s?.sparks ?? 0, 4)
+        XCTAssertGreaterThanOrEqual(p.data.sparks, 4)
+        XCTAssertEqual(p.data.race.races, 1)
+        XCTAssertEqual(p.data.games, 1)
+        XCTAssertEqual(p.best(.race), 0)
+        XCTAssertEqual(p.board(.race).count, 0)
+        XCTAssertEqual(s?.desc.components(separatedBy: " · ").count, 4)
+        if s?.title == "You won the race!" { XCTAssertEqual(p.data.race.wins, 1) } else { XCTAssertEqual(p.data.race.wins, 0) }
+    }
+
+    func testLeavingARaceCountsForNothing() {
+        let p = makeProfile()
+        let e = GameEngine(profile: p)
+        e.start(mode: .race)
+        for _ in 0..<240 { e.tick(1.0 / 60) }
+        XCTAssertEqual(e.state, .playing)
+        e.endRound()
+        XCTAssertEqual(e.lastSummary?.title, "Race abandoned")
+        XCTAssertEqual(e.lastSummary?.played, false)
+        XCTAssertEqual(p.data.race.races, 0)
+        XCTAssertEqual(p.data.sparks, 0)
+        XCTAssertEqual(p.data.games, 0)
+    }
+
+    func testDuelGoesToTheSideThatScores() {
+        let p = makeProfile()
+        let e = GameEngine(profile: p)
+        e.width = 390; e.height = 600
+        playVersus(e, mode: .duel)
+        let s = e.lastSummary
+        XCTAssertEqual(s?.title, "Player 1 wins!")
+        XCTAssertEqual(s?.showStats, false)
+        XCTAssertEqual(s?.sparks, 0)
+        XCTAssertEqual(p.data.sparks, 0) // a Duel pays nothing and moves no mission
+        XCTAssertEqual(p.data.games, 1)
+        XCTAssertGreaterThanOrEqual(s?.score ?? 0, 1500)
+    }
+
+    func testDuelHalvesFaceEachOtherOnATallStage() {
+        let e = GameEngine(profile: makeProfile())
+        e.width = 390; e.height = 600
+        e.start(mode: .duel)
+        while e.state != .playing { e.tick(1.0 / 60) }
+        guard let v = e.versus else { return XCTFail("no duel") }
+        let a = v.sides[0], b = v.sides[1]
+        XCTAssertEqual(a.rect, StageRect(x: 0, y: 300, w: 390, h: 300))
+        XCTAssertEqual(b.rect, StageRect(x: 0, y: 0, w: 390, h: 300))
+        XCTAssertTrue(b.flip)
+        // Player 2 sees their half upside down, so their orb is touched at the mirrored spot.
+        guard let o = b.orbs.first else { return XCTFail("no orb") }
+        let at = v.mirror(b, o.x, o.y)
+        e.tap(x: at.0, y: at.1)
+        XCTAssertEqual(b.hits, 1)
+        XCTAssertEqual(a.hits, 0)
+        XCTAssertEqual(a.clicks, 0)
+        // A wide stage puts the players side by side, both the right way up.
+        e.width = 800; e.height = 400
+        XCTAssertEqual(a.rect, StageRect(x: 0, y: 0, w: 400, h: 400))
+        XCTAssertEqual(b.rect, StageRect(x: 400, y: 0, w: 400, h: 400))
+        XCTAssertFalse(b.flip)
+    }
+
+    func testShieldsAndAttacks() {
+        var rng = SeededRandom(seed: 7)
+        let v = VersusGame(kind: .duel, playerName: "A", accent: "#38bdf8", colors: ["#38bdf8"], rating: 0.1, width: 390, height: 600,
+                           random: { rng.next() }, emit: { _ in })
+        let a = v.sides[0], b = v.sides[1]
+        b.shield = 1
+        XCTAssertFalse(v.attack(b, .freeze, from: a.name))
+        XCTAssertEqual(b.shield, 0)
+        XCTAssertEqual(b.freezeT, 0)
+        XCTAssertTrue(v.attack(b, .freeze, from: a.name))
+        XCTAssertEqual(b.freezeT, 1.4)
+        XCTAssertTrue(v.attack(b, .bomb, from: a.name))
+        XCTAssertNotNil(b.bomb)
+        XCTAssertTrue(v.attack(b, .bomb, from: a.name)) // a second bomb turns into ink
+        XCTAssertEqual(b.inkT, 4.5)
+        XCTAssertEqual(b.ink.count, 6)
+        v.power(a, .shield); v.power(a, .shield); v.power(a, .shield)
+        XCTAssertEqual(a.shield, 2)
+        v.power(a, .shrink)
+        XCTAssertEqual(a.sent, 1)
+        XCTAssertEqual(b.shrinkT, 5)
+        // A tie goes to Player 1; otherwise the higher score wins.
+        XCTAssertTrue(v.duelWinner === a)
+        b.score = 10
+        XCTAssertTrue(v.duelWinner === b)
+    }
+
+    func testRaceStandingsPutFinishersFirst() {
+        var rng = SeededRandom(seed: 3)
+        let v = VersusGame(kind: .race, playerName: "A", accent: "#38bdf8", colors: ["#38bdf8"], rating: 0.1, width: 390, height: 600,
+                           random: { rng.next() }, emit: { _ in })
+        XCTAssertEqual(v.bots.count, 3)
+        XCTAssertEqual(v.sides[0].rect, StageRect(x: 0, y: 92, w: 390, h: 508))
+        v.bots[0].score = 500; v.bots[1].score = 2900; v.bots[2].score = 100
+        v.sides[0].score = 300
+        XCTAssertEqual(v.place, 3)
+        v.bots[2].finishT = 20 // crossing the line beats any score still running
+        XCTAssertTrue(v.ranking()[0] === v.bots[2])
+        XCTAssertEqual(v.place, 4)
+        // Stealing takes from the rival just ahead, and a shield eats it.
+        v.bots[0].shield = 1
+        v.power(v.sides[0], .steal)
+        XCTAssertEqual(v.bots[0].shield, 0)
+        XCTAssertEqual(v.sides[0].score, 300)
+        v.power(v.sides[0], .steal)
+        XCTAssertEqual(v.sides[0].score, 450)
+        XCTAssertEqual(v.bots[0].score, 350)
+    }
+
+    func testOlderSavesGainRaceProgress() throws {
+        var old = SaveData()
+        old.mode = .duel
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
+        json.removeValue(forKey: "race")
+        let back = try JSONDecoder().decode(SaveData.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(back.race, RaceState())
+        XCTAssertEqual(Profile(data: back).data.mode, .duel)
+    }
 }
