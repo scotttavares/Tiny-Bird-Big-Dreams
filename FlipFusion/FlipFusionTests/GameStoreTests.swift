@@ -1068,8 +1068,10 @@ struct GameStoreTests {
         #expect(store.state.shapeID == 1)
         #expect(store.state.blocks == GameEngine.layouts[1])
         #expect(store.shapeEvent == 1)
-        // The 4 jumped out of the way; nothing was lost.
-        #expect(store.state.tiles.count == 2)
+        // The 4 jumped out of the way; nothing was lost. (From level 2 a move now and
+        // then drops a second new tile, so there are two tiles or three.)
+        #expect(store.state.tiles.contains { $0.value == 4 })
+        #expect(store.state.tiles.count == 2 || store.state.tiles.count == 3)
         #expect(!store.state.tiles.contains { $0.row == 0 && $0.col == 0 })
         #expect(GameEngine.isValid(store.state))
         // The shape comes back with the game, and a new game starts on the open board.
