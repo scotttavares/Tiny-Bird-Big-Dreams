@@ -33,12 +33,35 @@ final class Synth {
     private var nextNote = 0.0
     private var step = 0
 
+    private var observers: [NSObjectProtocol] = []
+
     init() {
         voices = UnsafeMutablePointer<Voice>.allocate(capacity: voiceCount)
         voices.initialize(repeating: Voice(), count: voiceCount)
+        // A phone call, Siri or an alarm stops the engine, and so does plugging in or pulling out
+        // headphones. Without these the game would stay silent until the app is reopened.
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            self?.resumeIfStopped()
+        })
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.resumeIfStopped()
+        })
     }
 
-    deinit { voices.deallocate() }
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        voices.deallocate()
+    }
+
+    /// Starts the engine again when the system stopped it while the game still wants sound.
+    private func resumeIfStopped() {
+        guard running, !engine.isRunning else { return }
+        running = false
+        start()
+    }
 
     func start() {
         guard !running, level != 2 else { return }
