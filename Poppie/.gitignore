@@ -1,0 +1,4 @@
+.build/
+build/
+Poppie.xcodeproj/
+Resources/Info.plist
