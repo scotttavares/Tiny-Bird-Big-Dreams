@@ -20,8 +20,11 @@ struct WorkspaceHeader: View {
     @State private var isShowingGestures = false
     @State private var isShowingLibrary = false
     @State private var isShowingAppIcons = false
+    @State private var isShowingLock = false
+    @Environment(AppLock.self) private var appLock
     @State private var infoPage: Page?
     @State private var sharedFile: SharedFile?
+    @State private var cardPage: Page?
     @State private var replayPage: ExportPage?
 
     var body: some View {
@@ -49,12 +52,18 @@ struct WorkspaceHeader: View {
         .sheet(isPresented: $isShowingAppIcons) {
             AppIconPickerSheet()
         }
+        .sheet(isPresented: $isShowingLock) {
+            AppLockSheet(lock: appLock)
+        }
         .sheet(item: $infoPage) { page in
             PageInfoSheet(model: model, page: page)
         }
         .sheet(item: $sharedFile) { file in
             ShareSheet(file: file)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $cardPage) { page in
+            CardSheet(model: model, page: page)
         }
         .sheet(isPresented: Binding { replayPage != nil } set: { if !$0 { replayPage = nil } }) {
             if let replayPage { ReplayView(page: replayPage) }
@@ -297,8 +306,9 @@ struct WorkspaceHeader: View {
             }
             Button("Replay Sketch", systemImage: "play.square") { showReplay() }
             Button("Show Sketch", systemImage: "triangle") { postureProvider.override = .tent }
-            ExportMenuItems(model: model, sharedFile: $sharedFile)
+            ExportMenuItems(model: model, sharedFile: $sharedFile, cardPage: $cardPage)
             Button("App Icon", systemImage: "app.badge") { isShowingAppIcons = true }
+            Button("Privacy Lock", systemImage: AppLock.methodSymbol) { isShowingLock = true }
             Section("Layout") {
                 Button {
                     postureProvider.override = nil

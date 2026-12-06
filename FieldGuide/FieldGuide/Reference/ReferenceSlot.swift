@@ -90,8 +90,10 @@ struct ReferenceSlot: View {
     }
 
     private var emptyState: some View {
-        ViewThatFits(in: .vertical) {
+        let prompt = Holiday.prompt()
+        return ViewThatFits(in: .vertical) {
             VStack(spacing: 16) {
+                if let prompt { promptCard(prompt) }
                 Image(systemName: "photo.on.rectangle.angled")
                     .font(.system(size: 40))
                     .foregroundStyle(Theme.rule)
@@ -101,9 +103,37 @@ struct ReferenceSlot: View {
                     .foregroundStyle(Theme.inkText)
                 addButtons(axis: .vertical)
             }
+            VStack(spacing: 12) {
+                if let prompt { promptCard(prompt) }
+                addButtons(axis: .horizontal)
+            }
             addButtons(axis: .horizontal)
         }
         .padding()
+    }
+
+    /// December's drawing idea for today. Keeping it puts it on the left page as notes.
+    private func promptCard(_ prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Date.now.formatted(.dateTime.month(.wide).day()))
+                .font(.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .foregroundStyle(.secondary)
+            Text(prompt)
+                .font(.system(.title3, design: .serif))
+                .foregroundStyle(Theme.inkText)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Sketch This", systemImage: "pencil") {
+                model.setReference(notes: prompt)
+            }
+            .buttonStyle(.bordered)
+            .tint(Theme.inkText)
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+        .padding(14)
+        .background(Theme.paperEdge, in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Today's drawing idea")
     }
 
     private func addButtons(axis: Axis) -> some View {

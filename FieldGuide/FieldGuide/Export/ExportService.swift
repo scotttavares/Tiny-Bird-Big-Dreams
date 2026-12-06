@@ -75,6 +75,95 @@ enum ExportService {
         }
     }
 
+    // MARK: Cards
+
+    /// A 5×7 inch card, in PDF points.
+    static let cardSize = CGSize(width: 360, height: 504)
+    static let cardGap: CGFloat = 24
+
+    /// Front and back side by side, for sending as a picture.
+    static var cardSpreadSize: CGSize {
+        CGSize(width: cardSize.width * 2 + cardGap * 3, height: cardSize.height + cardGap * 2)
+    }
+
+    /// Two pages to print: the sketch on the front, the message on the back.
+    static func cardPDF(_ page: ExportPage, message: String, signature: String) -> Data {
+        let bounds = CGRect(origin: .zero, size: cardSize)
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextTitle as String: page.title,
+            kCGPDFContextCreator as String: "Field Guide",
+        ]
+        return UIGraphicsPDFRenderer(bounds: bounds, format: format).pdfData { context in
+            context.beginPage()
+            drawCardFront(page, in: bounds, context: context.cgContext)
+            context.beginPage()
+            drawCardBack(message: message, signature: signature, in: bounds, context: context.cgContext)
+        }
+    }
+
+    /// The front and back of the card side by side.
+    static func cardPNG(_ page: ExportPage, message: String, signature: String, scale: CGFloat = 4) -> Data {
+        let size = cardSpreadSize
+        return render(size: size, scale: scale) { context in
+            drawBackground(in: CGRect(origin: .zero, size: size), context: context)
+            let front = CGRect(origin: CGPoint(x: cardGap, y: cardGap), size: cardSize)
+            let back = front.offsetBy(dx: cardSize.width + cardGap, dy: 0)
+            drawPageShadow(front, context: context)
+            drawCardFront(page, in: front, context: context)
+            drawPageShadow(back, context: context)
+            drawCardBack(message: message, signature: signature, in: back, context: context)
+        }
+    }
+
+    private static func drawCardFront(_ page: ExportPage, in rect: CGRect, context: CGContext) {
+        context.setFillColor(Theme.exportPaperUIColor.cgColor)
+        context.fill(rect)
+        let area = rect.insetBy(dx: 18, dy: 18)
+        let width = area.width * 2
+        let sketch = PageRenderer.sketchImage(drawing: page.drawing, paperStyle: page.paperStyle, paperTint: page.paperTint,
+                                              items: page.items, width: width, scale: 2)
+        sketch.draw(in: aspectFit(sketch.size, in: area))
+    }
+
+    private static func drawCardBack(message: String, signature: String, in rect: CGRect, context: CGContext) {
+        context.setFillColor(Theme.exportPaperUIColor.cgColor)
+        context.fill(rect)
+        let ink = UIColor(red: 0.17, green: 0.16, blue: 0.16, alpha: 1)
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        centered.lineSpacing = 5
+        let serif = UIFont.systemFont(ofSize: 20).fontDescriptor.withDesign(.serif) ?? UIFont.systemFont(ofSize: 20).fontDescriptor
+        let text = NSMutableAttributedString(string: message.trimmingCharacters(in: .whitespacesAndNewlines), attributes: [
+            .font: UIFont(descriptor: serif, size: 20),
+            .foregroundColor: ink,
+            .paragraphStyle: centered,
+        ])
+        let name = signature.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty {
+            let italic = serif.withSymbolicTraits(.traitItalic) ?? serif
+            text.append(NSAttributedString(string: (text.length > 0 ? "\n\n" : "") + name, attributes: [
+                .font: UIFont(descriptor: italic, size: 17),
+                .foregroundColor: ink,
+                .paragraphStyle: centered,
+            ]))
+        }
+        let box = rect.insetBy(dx: 40, dy: 60)
+        let needed = text.boundingRect(with: CGSize(width: box.width, height: .greatestFiniteMagnitude),
+                                       options: [.usesLineFragmentOrigin], context: nil).height
+        let top = box.minY + max(0, (box.height - needed) * 0.4)
+        text.draw(with: CGRect(x: box.minX, y: top, width: box.width, height: box.maxY - top),
+                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+
+        let mark = NSAttributedString(string: "Field Guide", attributes: [
+            .font: UIFont.systemFont(ofSize: 8, weight: .medium),
+            .foregroundColor: UIColor(red: 0.55, green: 0.52, blue: 0.48, alpha: 1),
+            .kern: 1.2,
+        ])
+        let markSize = mark.size()
+        mark.draw(at: CGPoint(x: rect.midX - markSize.width / 2, y: rect.maxY - 24 - markSize.height))
+    }
+
     // MARK: Files
 
     /// Writes export data to a uniquely named temporary file for sharing.
