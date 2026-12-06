@@ -1565,7 +1565,7 @@ final class GameStore {
         switch mode {
         case .endless: return 5
         case .fruit: return 8
-        case .timed, .shift, .twist, .fusion: return 1
+        case .timed, .shift, .twist, .fusion, .cube: return 1
         }
     }
 
@@ -1928,6 +1928,7 @@ final class GameStore {
         case .shift: return 1
         case .twist: return 2
         case .fusion: return 3
+        case .cube: return 0
         }
     }
 
@@ -2017,6 +2018,10 @@ final class GameStore {
         case fruit
         /// No clock, and after every move one tile changes by itself.
         case fusion
+        /// No clock. The board is the face of a cube: only one tile moves at a time,
+        /// and after every two moves the cube rolls a random way and the tiles fall
+        /// that way.
+        case cube
     }
 
     private(set) var mode: Mode
@@ -2062,6 +2067,7 @@ final class GameStore {
             case .twist: return "ff.twist.state"
             case .fruit: return "ff.fruit.state"
             case .fusion: return "ff.fusion.state"
+            case .cube: return "ff.cube.state"
             }
         }
 
@@ -2073,6 +2079,7 @@ final class GameStore {
             case .twist: return "ff.twist.best"
             case .fruit: return "ff.fruit.best"
             case .fusion: return "ff.fusion.best"
+            case .cube: return "ff.cube.best"
             }
         }
     }
@@ -2337,11 +2344,15 @@ final class GameStore {
     /// there or it cannot go that way.
     @discardableResult
     func moveOne(row: Int, col: Int, _ dir: Direction) -> Bool {
-        guard !isAnimating, canMoveOne else { return false }
+        // In the Cube game every move is one tile, and it costs nothing.
+        let isCube = mode == .cube
+        guard !isAnimating, isCube ? !isGameOver : canMoveOne else { return false }
         guard let tile = state.tiles.first(where: { $0.row == row && $0.col == col }) else { return false }
         let result = GameEngine.slideOne(state.tiles, id: tile.id, dir, blocked: blockedSet, holes: holeSet)
         guard result.changed else { return false }
-        if singleMovesLeft > 0 {
+        if isCube {
+            // Nothing to pay.
+        } else if singleMovesLeft > 0 {
             singleMovesLeft -= 1
         } else {
             coins -= Self.singleMovePrice
@@ -2433,6 +2444,8 @@ final class GameStore {
         bossHelp = []
         shieldLeft = 0
         lostStreak = 0
+        rollAngle = 0
+        pickCubeRoll()
         if mode == .timed, case .moves(_, let moves) = Self.goal(forStage: stage) {
             movesLeft = moves
         }
@@ -2527,6 +2540,82 @@ final class GameStore {
         finishMove()
     }
 
+    // MARK: The cube
+
+    /// The way the cube will roll next. It is shown, so the roll can be planned for.
+    private(set) var cubeNext = Direction.down
+    /// The way the cube is rolling, and how far it has turned, while a roll plays.
+    private(set) var rollDirection = Direction.down
+    private(set) var rollAngle: Double = 0
+
+    private func pickCubeRoll() {
+        cubeNext = Direction.allCases.randomElement(using: &rng) ?? .down
+    }
+
+    /// The tiles fall the way the cube rolled, merging as they land, until nothing
+    /// more moves. Each fall is one pass.
+    private func cubeFall(_ dir: Direction) -> StepResult? {
+        let pass = GameEngine.slide(state.tiles, dir, blocked: blockedSet, holes: holeSet)
+        return pass.changed ? pass : nil
+    }
+
+    /// The cube's roll and the fall that follows, with no animation (tests).
+    private func rollImmediately() {
+        rotatePulse += 1
+        let dir = cubeNext
+        rollDirection = dir
+        var passes: [StepResult] = []
+        while passes.count < 6, let pass = cubeFall(dir) {
+            apply(pass)
+            ghosts = []
+            passes.append(pass)
+        }
+        pickCubeRoll()
+        finishRotation(passes)
+    }
+
+    /// The cube's roll and the fall that follows, animated: the face turns away
+    /// edge-on, the next face swings in, and the tiles fall the way it rolled.
+    private func rollAnimated() async {
+        rotatePulse += 1
+        let dir = cubeNext
+        rollDirection = dir
+        withAnimation(.easeIn(duration: 0.24)) {
+            rollAngle = 90
+        }
+        await pause(0.26)
+        // Edge-on, nothing can be seen: swing round to the other side unanimated.
+        rollAngle = -90
+        await pause(0.03)
+        withAnimation(.easeOut(duration: 0.26)) {
+            rollAngle = 0
+        }
+        await pause(0.28)
+
+        var passes: [StepResult] = []
+        while passes.count < 6, let pass = cubeFall(dir) {
+            withAnimation(.easeIn(duration: Timing.fall)) {
+                apply(pass)
+            }
+            await pause(Timing.fall)
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.55)) {
+                ghosts = []
+                poppedIDs = pass.mergedIDs
+            }
+            if !pass.mergedIDs.isEmpty {
+                await pause(Timing.pop)
+                withAnimation(.easeOut(duration: 0.15)) {
+                    poppedIDs = []
+                }
+            }
+            passes.append(pass)
+        }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            pickCubeRoll()
+            finishRotation(passes)
+        }
+    }
+
     /// Goes up each time the Twist game changes the way the board turns.
     private(set) var directionEvent = 0
 
@@ -2544,6 +2633,10 @@ final class GameStore {
 
     /// The quarter turn and the gravity that follows, with no animation (tests).
     private func rotateImmediately() {
+        if mode == .cube {
+            rollImmediately()
+            return
+        }
         rotatePulse += 1
         turnBoard()
         let passes = GameEngine.settle(state.tiles, blocked: blockedSet, holes: holeSet)
@@ -2584,6 +2677,10 @@ final class GameStore {
 
     /// The quarter turn and the gravity that follows, animated.
     private func rotateAnimated() async {
+        if mode == .cube {
+            await rollAnimated()
+            return
+        }
         rotatePulse += 1
         withAnimation(.easeInOut(duration: Timing.rotation)) {
             boardAngle = state.counterClockwise ? -90 : 90

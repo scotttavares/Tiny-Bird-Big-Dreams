@@ -847,6 +847,39 @@ struct GameStoreTests {
         #expect(GameStore.worldSkin(GameStore.world(ofStage: 89)) == "neon")
     }
 
+    @Test func theCubeGameMovesOneTileAndRollsEveryTwoMoves() {
+        let defaults = freshDefaults()
+        defaults.set("cube", forKey: "ff.mode")
+        defaults.set(
+            try! JSONEncoder().encode(GameState(tiles: tiles([[2, 0, 0, 8], [0, 0, 0, 0], [0, 0, 0, 0], [4, 0, 0, 0]]), score: 0, movesUntilRotation: 2, nextID: 20)),
+            forKey: "ff.cube.state"
+        )
+        let store = GameStore(defaults: defaults, animated: false)
+        #expect(store.mode == .cube)
+        #expect(!store.hasClock)
+        // One tile moves, the others stay, and it costs nothing.
+        #expect(store.moveOne(row: 0, col: 3, .left))
+        #expect(store.state.tiles.contains { $0.value == 8 && $0.row == 0 && $0.col == 1 })
+        #expect(store.state.tiles.contains { $0.value == 4 && $0.row == 3 && $0.col == 0 })
+        #expect(store.singleMovesLeft == GameStore.freeSingleMoves)
+        #expect(store.coins == 0)
+        #expect(store.rotatePulse == 0)
+        // Any second move rolls the cube.
+        var moved = false
+        for tile in store.state.tiles where !moved {
+            for dir in Direction.allCases where !moved {
+                moved = store.moveOne(row: tile.row, col: tile.col, dir)
+            }
+        }
+        #expect(moved)
+        #expect(store.rotatePulse == 1)
+        #expect(store.state.movesUntilRotation == GameEngine.movesPerRotation)
+        #expect(GameEngine.isValid(store.state))
+        // The clock never runs in this game.
+        store.tick(GameStore.roundSeconds + 1)
+        #expect(!store.isTimeUp)
+    }
+
     @Test func oneTileCanBeMovedOnItsOwn() {
         let defaults = freshDefaults()
         save(GameState(tiles: tiles([[2, 4, 0, 8], [0, 0, 0, 2], [0, 0, 0, 0], [0, 0, 0, 0]]), score: 0, movesUntilRotation: 2, nextID: 20), to: defaults)

@@ -134,7 +134,14 @@ struct GameScreen: View {
                     } else {
                         dir = move.height > 0 ? .down : .up
                     }
-                    if oneArmed {
+                    if store.mode == .cube {
+                        // The Cube game: every swipe moves the one tile it starts on.
+                        if let cell = boardCell(at: value.startLocation) {
+                            store.moveOne(row: cell.row, col: cell.col, dir)
+                        } else {
+                            show("Swipe a tile to move it", seconds: 1.5)
+                        }
+                    } else if oneArmed {
                         // Only the tile under the start of the swipe moves.
                         if let cell = boardCell(at: value.startLocation), store.moveOne(row: cell.row, col: cell.col, dir) {
                             oneArmed = false
@@ -602,6 +609,8 @@ struct GameScreen: View {
                     }
                 }
                 .overlay(alignment: .trailing) {
+                  // Every move is one tile in the Cube game: no button for it.
+                  if store.mode != .cube {
                     OneMoveButton(
                         left: store.singleMovesLeft,
                         price: GameStore.singleMovePrice,
@@ -614,6 +623,7 @@ struct GameScreen: View {
                             show("Swipe one tile: only that tile moves", seconds: 1.6)
                         }
                     }
+                  }
                 }
                 .animation(.spring(response: 0.3, dampingFraction: 0.6), value: store.streak)
                 .padding(.top, 9 * scale)
@@ -636,7 +646,13 @@ struct GameScreen: View {
     /// The board and everything drawn over it.
     private func boardArea(scale: CGFloat, side: CGFloat) -> some View {
         ZStack {
+            // In the Cube game the board is a cube's face, and rolls over in 3D.
             BoardView(store: store, side: side)
+                .rotation3DEffect(
+                    .degrees(store.mode == .cube ? store.rollAngle : 0),
+                    axis: cubeAxis,
+                    perspective: 0.7
+                )
 
             if store.isDanger {
                 DangerGlow(side: side)
@@ -652,7 +668,15 @@ struct GameScreen: View {
                     .offset(y: -side * 0.545 + 2)
             }
 
-            if !store.isGameOver {
+            if store.mode == .cube, !store.isGameOver {
+                CubeArrow(
+                    direction: store.cubeNext,
+                    side: side,
+                    isImminent: store.state.movesUntilRotation == 1
+                )
+            }
+
+            if !store.isGameOver, store.mode != .cube {
             RotationArrow(
                 side: side,
                 isImminent: store.state.movesUntilRotation == 1 && !store.isGameOver,
@@ -1008,6 +1032,18 @@ struct GameScreen: View {
             return "Fruit Salad"
         case .fusion:
             return "Fusion: a tile changes every move"
+        case .cube:
+            return "Cube: one tile at a time"
+        }
+    }
+
+    /// The axis the cube turns about for the way it is rolling.
+    private var cubeAxis: (x: CGFloat, y: CGFloat, z: CGFloat) {
+        switch store.rollDirection {
+        case .right: return (0, 1, 0)
+        case .left: return (0, -1, 0)
+        case .up: return (1, 0, 0)
+        case .down: return (-1, 0, 0)
         }
     }
 
@@ -1047,6 +1083,8 @@ struct GameScreen: View {
             show("Fruit Salad: merge two of the same fruit", seconds: 3)
         case .fusion:
             show("Fusion: a tile changes after every move", seconds: 3)
+        case .cube:
+            show("Cube: swipe one tile at a time. The cube rolls every 2 moves", seconds: 3)
         }
     }
 

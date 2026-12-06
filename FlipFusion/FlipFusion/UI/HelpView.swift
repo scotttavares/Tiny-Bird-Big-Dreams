@@ -35,6 +35,7 @@ struct HelpView: View {
                         modeTile(.shift, symbol: "shuffle", title: "Shape Shift", line: "The board changes shape")
                         modeTile(.twist, symbol: "arrow.left.arrow.right", title: "Twist", line: "It turns both ways")
                         modeTile(.fusion, symbol: "wand.and.stars", title: "Fusion", line: "Tiles change by themselves")
+                        modeTile(.cube, symbol: "cube.fill", title: "Cube", line: "One tile at a time, on a rolling cube")
                     }
                     if let modeNotice {
                         Text(modeNotice)
