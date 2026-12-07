@@ -16,7 +16,21 @@ A native Swift game for iPhone and iPad: pop the orbs before their rings run out
     scripts/screenshots.sh # launch the built app and save a picture of each screen
 
 The app can drive itself for those pictures: launch it with `-shot menu`, `play`,
-`result`, `story`, `vault` or `share`. `screenshots/` holds the latest set from CI.
+`result`, `story`, `vault` or `share`, `-shot fold` (a round on a stage with a fold) or
+`-shot scene-<theme>` (a round in that theme). `screenshots/` holds the latest set from CI.
+
+## iPhone Duo
+
+On an open iPhone Duo the fold crosses the stage. `Core/Fold.swift` keeps orbs off it and
+gives each Duel player one side; `StageView.swift` reads where it is. That API needs the
+iOS 27.1 SDK, so it is compiled only when `POPPIE_DUO_SDK` is set (Codemagic sets it).
+`-fold h` or `-fold v` at launch fakes a fold on any device.
+
+## Game Center
+
+Leaderboards are `poppie.board.<mode>` for Chill, Arcade, Insane, Survival and Daily;
+achievements are `poppie.badge.<badge id>`, one per badge. They must exist in App Store
+Connect under the same ids (see `GameCenter/`).
 
 To open it in Xcode: `xcodegen generate && open Poppie.xcodeproj`.
 

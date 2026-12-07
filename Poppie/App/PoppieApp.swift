@@ -10,7 +10,10 @@ struct PoppieApp: App {
             RootView()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
-                .onAppear { model.startLoop() }
+                .onAppear {
+                    model.startLoop()
+                    if model.shot == nil { model.gameCenter.start() } // no sign-in banner over the scripted screenshots
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         model.startLoop()

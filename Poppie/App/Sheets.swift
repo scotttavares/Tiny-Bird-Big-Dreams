@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 
 /// Shared frame for the panels that slide up over the game.
@@ -152,6 +153,10 @@ struct BadgesSheet: View {
         let have = model.profile.data.badges
         SheetFrame(title: "Badges · \(have.count) / \(GameData.badges.count)") {
             VStack(spacing: 8) {
+                Button { model.showAchievements() } label: {
+                    Label(model.online ? "Achievements on Game Center" : "Sign in to Game Center for achievements", systemImage: "rosette").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PillButton(color: Color(hex: "#facc15")))
                 ForEach(GameData.badges, id: \.id) { b in
                     let got = have.contains(b.id)
                     HStack(spacing: 12) {
@@ -185,6 +190,10 @@ struct BoardsSheet: View {
                         Button(GameData.modes[m]!.label) { mode = m }.buttonStyle(PillButton(filled: m == mode, color: m == mode ? model.accent : .white)).frame(maxWidth: .infinity)
                     }
                 }
+                Button { model.showWorldBoard(mode) } label: {
+                    Label(model.online ? "World ranking on Game Center" : "Sign in to Game Center for world rankings", systemImage: "globe").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PillButton(color: Color(hex: "#facc15")))
                 let list = model.profile.board(mode)
                 if list.isEmpty {
                     Text(mode == .daily ? "No Daily scores yet today." : "No scores yet. Play a \(GameData.modes[mode]!.label) round to set one.")
@@ -201,7 +210,7 @@ struct BoardsSheet: View {
                     .padding(.horizontal, 12).padding(.vertical, 10).card(12)
                     .accessibilityElement(children: .combine)
                 }
-                Text("These are the scores on this device. The Daily board starts fresh each day.")
+                Text("These are the scores on this device. The Daily board starts fresh each day. Game Center ranks your best against everyone.")
                     .font(rounded(12, .medium)).foregroundStyle(Color(hex: "#64748b")).multilineTextAlignment(.center)
             }
         }
@@ -223,7 +232,9 @@ struct HelpSheet: View {
         ("Race", "Run against three rivals to 3,000 points. Orange ? orbs hand you a random power-up: freeze, ink, rob or zap your rivals, or shield and double yourself. They will do the same to you."),
         ("Duel", "Two players on one device, first to 1,500. Each of you takes half the screen. Pop ? orbs to ink, shrink, freeze or bomb the other side."),
         ("Sparks ⚡", "Earned every round and spent in the Vault on themes, hats, orb skins and pop effects."),
-        ("Challenge codes", "After a round, share your code. A friend who enters it plays the exact same orbs and tries to beat your score.")
+        ("Challenge codes", "After a round, share your code. A friend who enters it plays the exact same orbs and tries to beat your score."),
+        ("Round clips", "Each round is saved as a short video you can share from the Share screen. It holds the first minute and is replaced when you play again. Turn clips off on the home screen if the game ever stutters."),
+        ("Game Center", "Sign in to Game Center to rank your best scores against everyone and to keep your badges as achievements.")
     ]
 
     var body: some View {
@@ -302,30 +313,61 @@ struct ScoreCard: View {
     }
 }
 
+/// The round clip, playing silently on a loop.
+struct ClipPlayer: View {
+    let url: URL
+    @State private var player: AVQueuePlayer?
+    @State private var looper: AVPlayerLooper?
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let player { VideoPlayer(player: player) }
+        }
+        .onAppear {
+            let queue = AVQueuePlayer()
+            queue.isMuted = true
+            looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+            player = queue
+            queue.play()
+        }
+        .onDisappear { player?.pause() }
+    }
+}
+
 struct ShareSheet: View {
     @EnvironmentObject var model: GameModel
-    @State private var tall = false
+    @State private var tab = 0 // 0 post, 1 story, 2 clip
     @State private var image: UIImage?
+
+    private var tall: Bool { tab == 1 }
 
     var body: some View {
         SheetFrame(title: "Share your score") {
             if let s = model.summary {
                 VStack(spacing: 14) {
                     HStack(spacing: 6) {
-                        Button("Post") { tall = false }.buttonStyle(PillButton(filled: !tall, color: !tall ? model.accent : .white))
-                        Button("Story") { tall = true }.buttonStyle(PillButton(filled: tall, color: tall ? model.accent : .white))
-                    }
-                    card(s)
-                        .scaleEffect(tall ? 0.62 : 0.8)
-                        .frame(width: 360 * (tall ? 0.62 : 0.8), height: (tall ? 640 : 450) * (tall ? 0.62 : 0.8))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
-                        .accessibilityLabel("Score card: \(model.shareCaption(s))")
-                    if let ui = image {
-                        ShareLink(item: Image(uiImage: ui), message: Text(model.shareCaption(s)), preview: SharePreview("Poppie score", image: Image(uiImage: ui))) {
-                            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                        Button("Post") { tab = 0 }.buttonStyle(PillButton(filled: tab == 0, color: tab == 0 ? model.accent : .white))
+                        Button("Story") { tab = 1 }.buttonStyle(PillButton(filled: tab == 1, color: tab == 1 ? model.accent : .white))
+                        if model.clip != nil || model.clipBusy {
+                            Button("Clip") { tab = 2 }.buttonStyle(PillButton(filled: tab == 2, color: tab == 2 ? model.accent : .white))
                         }
-                        .buttonStyle(BigButton())
+                    }
+                    if tab == 2 {
+                        clipPart(s)
+                    } else {
+                        card(s)
+                            .scaleEffect(tall ? 0.62 : 0.8)
+                            .frame(width: 360 * (tall ? 0.62 : 0.8), height: (tall ? 640 : 450) * (tall ? 0.62 : 0.8))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+                            .accessibilityLabel("Score card: \(model.shareCaption(s))")
+                        if let ui = image {
+                            ShareLink(item: Image(uiImage: ui), message: Text(model.shareCaption(s)), preview: SharePreview("Poppie score", image: Image(uiImage: ui))) {
+                                Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(BigButton())
+                        }
                     }
                     if !s.code.isEmpty {
                         HStack {
@@ -334,16 +376,40 @@ struct ShareSheet: View {
                                 .textSelection(.enabled)
                             Button("Copy code") { UIPasteboard.general.string = s.code; model.say("Code copied") }.buttonStyle(PillButton())
                         }
-                        Text("Send the code or the picture. Your friend types the code under “Have a code?” and plays the exact same orbs.")
+                        Text("Send the code, the picture or the clip. Your friend types the code under “Have a code?” and plays the exact same orbs.")
                             .font(rounded(13, .medium)).foregroundStyle(Color(hex: "#94a3b8")).multilineTextAlignment(.center)
                     }
-                    Button("Copy caption") { UIPasteboard.general.string = model.shareCaption(s); model.say("Caption copied") }.buttonStyle(PillButton())
+                    HStack(spacing: 6) {
+                        Button("Copy caption") { UIPasteboard.general.string = model.shareCaption(s); model.say("Caption copied") }.buttonStyle(PillButton())
+                        Button(model.clipsLabel) { model.toggleClips() }.buttonStyle(PillButton())
+                    }
                 }
                 .onAppear { render(s) }
-                .onChange(of: tall) { _, _ in render(s) }
+                .onChange(of: tab) { _, _ in if tab != 2 { render(s) } }
+                .onChange(of: model.clip) { _, url in if url == nil && !model.clipBusy && tab == 2 { tab = 0 } }
             } else {
                 Text("Play a round first, then come back to share it.").font(rounded(15, .medium)).foregroundStyle(Color(hex: "#94a3b8")).padding(.top, 40)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func clipPart(_ s: RoundSummary) -> some View {
+        if let url = model.clip {
+            let wide = model.engine.width / max(1, model.engine.height)
+            ClipPlayer(url: url)
+                .aspectRatio(wide, contentMode: .fit)
+                .frame(maxHeight: 400)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+                .id(url)
+                .accessibilityLabel("Video of your round")
+            ShareLink(item: url, message: Text(model.shareCaption(s)), preview: SharePreview("Poppie clip")) {
+                Label("Share clip", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(BigButton())
+        } else {
+            Text("Saving clip…").font(rounded(15, .medium)).foregroundStyle(Color(hex: "#94a3b8")).frame(height: 200)
         }
     }
 

@@ -101,8 +101,12 @@ final class GameEngine {
     let profile: Profile
     var events: [GameEvent] = []
 
-    var width = 390.0 { didSet { versus?.layout(width: width, height: height) } }
-    var height = 600.0 { didSet { versus?.layout(width: width, height: height) } }
+    var width = 390.0 { didSet { versus?.fold = liveFold; versus?.layout(width: width, height: height) } }
+    var height = 600.0 { didSet { versus?.fold = liveFold; versus?.layout(width: width, height: height) } }
+    /// The strip an open iPhone Duo's fold takes out of the stage, in stage units. Set it after the size.
+    var fold: StageRect? { didSet { versus?.fold = liveFold } }
+    /// The fold, when it really splits this stage into two sides worth playing on.
+    var liveFold: StageRect? { Fold.usable(fold, width: width, height: height) }
     /// The Race or Duel in progress, if that is what this round is.
     private(set) var versus: VersusGame?
     private(set) var state = GameState.menu
@@ -202,7 +206,7 @@ final class GameEngine {
         storyIndex = i
         resetRound()
         versus = mode.isVersus ? VersusGame(kind: mode, playerName: profile.data.name, accent: GameData.theme(themeID).accent, colors: GameData.theme(themeID).colors,
-                                            rating: profile.data.race.rating, width: width, height: height, emit: { [unowned self] e in self.events.append(e) }) : nil
+                                            rating: profile.data.race.rating, width: width, height: height, fold: liveFold, emit: { [unowned self] e in self.events.append(e) }) : nil
         startBest = mode == .story || mode.isVersus ? 0 : profile.best(mode)
         paused = false
         state = .countdown
@@ -438,10 +442,11 @@ final class GameEngine {
     // MARK: Spawning
 
     private func freeSpot(_ pad: Double) -> (x: Double, y: Double) {
-        var best = (x: width / 2, y: height / 2), bestD = -Double.infinity
+        let all = StageRect(x: 0, y: 0, w: width, h: height), f = liveFold
+        var best = Fold.clear(x: width / 2, y: height / 2, pad: pad, fold: f, in: all), bestD = -Double.infinity
         for _ in 0..<12 {
-            let x = pad + rnd() * max(10, width - pad * 2)
-            let y = pad + rnd() * max(10, height - pad * 2)
+            let p = Fold.clear(x: pad + rnd() * max(10, width - pad * 2), y: pad + rnd() * max(10, height - pad * 2), pad: pad, fold: f, in: all)
+            let x = p.x, y = p.y
             var d = Double.infinity
             for o in orbs { d = min(d, hypot(x - o.x, y - o.y) - o.maxR) }
             if let b = trap { d = min(d, hypot(x - b.x, y - b.y) - b.maxR) }
@@ -925,6 +930,7 @@ final class GameEngine {
             let pad = o.maxR * 0.6 + 12
             if o.x < pad { o.x = pad; o.vx = abs(o.vx) } else if o.x > width - pad { o.x = width - pad; o.vx = -abs(o.vx) }
             if o.y < pad { o.y = pad; o.vy = abs(o.vy) } else if o.y > height - pad { o.y = height - pad; o.vy = -abs(o.vy) }
+            if o.vx != 0 || o.vy != 0 { Fold.bounce(o, pad: pad, fold: liveFold) }
             if o.kind == .flip { o.color = o.flipDanger ? "#ef4444" : "#22c55e" }
             if feverT <= 0 || o.kind == .mini || o.kind == .fuse { o.life -= dt * g }
             guard o.life <= 0 else { continue }

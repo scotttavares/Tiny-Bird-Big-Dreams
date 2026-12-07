@@ -51,10 +51,10 @@ struct GameScreen: View {
             ZStack {
                 StageView()
                 if model.state == .menu {
-                    MenuCard(panel: $panel).transition(.opacity)
+                    MenuCard(panel: $panel).padding(model.page).transition(.opacity)
                 }
-                if model.state == .perk { PerkCard().transition(.scale(scale: 0.92).combined(with: .opacity)) }
-                if model.paused { PauseCard(panel: $panel).transition(.opacity) }
+                if model.state == .perk { PerkCard().padding(model.page).transition(.scale(scale: 0.92).combined(with: .opacity)) }
+                if model.paused { PauseCard(panel: $panel).padding(model.page).transition(.opacity) }
             }
             .animation(.easeOut(duration: 0.2), value: model.state)
             .animation(.easeOut(duration: 0.15), value: model.paused)
@@ -375,6 +375,7 @@ struct MenuCard: View {
                 Button(model.soundLabel) { model.cycleSound() }.buttonStyle(PillButton())
                 Button(p.data.haptics ? "Haptics: On" : "Haptics: Off") { model.toggleHaptics() }.buttonStyle(PillButton())
             }
+            Button(model.clipsLabel) { model.toggleClips() }.buttonStyle(PillButton())
             if p.isWeekend() {
                 Text("Weekend: every round pays double sparks.").font(rounded(12, .semibold)).foregroundStyle(Color(hex: "#facc15"))
             }

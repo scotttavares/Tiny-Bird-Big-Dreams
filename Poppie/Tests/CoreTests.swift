@@ -399,4 +399,73 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(back.race, RaceState())
         XCTAssertEqual(Profile(data: back).data.mode, .duel)
     }
+
+    // MARK: The iPhone Duo's fold
+
+    func testAFoldOnlyCountsWhenBothSidesArePlayable() {
+        XCTAssertNil(Fold.usable(nil, width: 400, height: 800))
+        XCTAssertNil(Fold.usable(StageRect(x: 0, y: 40, w: 400, h: 24), width: 400, height: 800), "a fold up in the corner leaves no top side")
+        let across = Fold.usable(StageRect(x: -20, y: 388, w: 440, h: 24), width: 400, height: 800)
+        XCTAssertEqual(across, StageRect(x: 0, y: 388, w: 400, h: 24))
+        XCTAssertEqual(across?.runsAcross, true)
+        let down = Fold.usable(StageRect(x: 388, y: -10, w: 24, h: 900), width: 800, height: 500)
+        XCTAssertEqual(down, StageRect(x: 388, y: 0, w: 24, h: 500))
+        XCTAssertEqual(down?.runsAcross, false)
+    }
+
+    func testThingsAreMovedOffTheFold() {
+        let all = StageRect(x: 0, y: 0, w: 400, h: 800), fold = StageRect(x: 0, y: 388, w: 400, h: 24)
+        let up = Fold.clear(x: 100, y: 380, pad: 40, fold: fold, in: all)
+        XCTAssertEqual(up.y, 348, accuracy: 0.001)
+        let down = Fold.clear(x: 100, y: 410, pad: 40, fold: fold, in: all)
+        XCTAssertEqual(down.y, 452, accuracy: 0.001)
+        let far = Fold.clear(x: 100, y: 100, pad: 40, fold: fold, in: all)
+        XCTAssertEqual(far.y, 100)
+        XCTAssertEqual(Fold.clear(x: 100, y: 400, pad: 40, fold: nil, in: all).y, 400)
+        let main = Fold.mainSide(StageRect(x: 0, y: 300, w: 400, h: 24), in: all)
+        XCTAssertEqual(main, StageRect(x: 0, y: 324, w: 400, h: 476), "menus go on the bigger side")
+    }
+
+    func testOrbsNeverSpawnOnTheFold() {
+        let profile = makeProfile()
+        let engine = GameEngine(profile: profile)
+        engine.width = 400; engine.height = 800
+        engine.fold = StageRect(x: 0, y: 388, w: 400, h: 24)
+        engine.start(mode: .arcade)
+        for _ in 0..<600 {
+            engine.tick(0.02)
+            for o in engine.orbs where o.kind == .normal {
+                XCTAssertFalse(o.y + o.radius * 0.5 > 388 && o.y - o.radius * 0.5 < 412, "an orb is sitting on the fold at y \(o.y)")
+            }
+            if let o = engine.orbs.first(where: { $0.kind == .normal }) { engine.tap(x: o.x, y: o.y) }
+        }
+    }
+
+    func testADuelGivesEachPlayerOneSideOfTheFold() {
+        let across = VersusGame(kind: .duel, playerName: "A", accent: "#38bdf8", colors: ["#38bdf8"], rating: 0.1, width: 400, height: 800,
+                                fold: StageRect(x: 0, y: 388, w: 400, h: 24), emit: { _ in })
+        XCTAssertEqual(across.sides[1].rect, StageRect(x: 0, y: 0, w: 400, h: 388))
+        XCTAssertEqual(across.sides[0].rect, StageRect(x: 0, y: 412, w: 400, h: 388))
+        XCTAssertTrue(across.sides[1].flip)
+        let down = VersusGame(kind: .duel, playerName: "A", accent: "#38bdf8", colors: ["#38bdf8"], rating: 0.1, width: 800, height: 500,
+                              fold: StageRect(x: 388, y: 0, w: 24, h: 500), emit: { _ in })
+        XCTAssertEqual(down.sides[0].rect, StageRect(x: 0, y: 0, w: 388, h: 500))
+        XCTAssertEqual(down.sides[1].rect, StageRect(x: 412, y: 0, w: 388, h: 500))
+        XCTAssertFalse(down.sides[1].flip)
+    }
+
+    func testOlderSavesGetClipsTurnedOn() throws {
+        let old = try JSONDecoder().decode(SaveData.self, from: Data(#"{"name":"Ada","sparks":12}"#.utf8))
+        XCTAssertTrue(old.clips)
+        XCTAssertEqual(old.name, "Ada")
+    }
+
+    func testEveryBadgeIsReportedOnce() {
+        let profile = makeProfile()
+        var told: [String] = []
+        profile.onBadge = { told.append($0) }
+        profile.unlockBadge("first_spark")
+        profile.unlockBadge("first_spark")
+        XCTAssertEqual(told, ["first_spark"])
+    }
 }

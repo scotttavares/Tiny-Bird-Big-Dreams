@@ -162,7 +162,11 @@ struct MissionDef {
     var val: (RoundReport) -> Int
 }
 
-struct ThemeDef { var id: String; var label: String; var cost: Int; var win: String; var badge: String?; var colors: [String]; var accent: String; var bg: [String] }
+struct ThemeDef {
+    var id: String; var label: String; var cost: Int; var win: String; var badge: String?; var colors: [String]; var accent: String; var bg: [String]
+    /// The stage itself: the color at its center, then at its edges.
+    var stage: [String]
+}
 
 struct BadgeDef { var id: String; var label: String; var desc: String }
 
@@ -286,13 +290,13 @@ enum GameData {
     ]
 
     static let themes: [ThemeDef] = [
-        ThemeDef(id: "cyber", label: "Cyber", cost: 0, win: "Starter theme", badge: nil, colors: ["#38bdf8", "#f472b6", "#34d399", "#a78bfa"], accent: "#38bdf8", bg: ["#0b1020", "#131a33"]),
-        ThemeDef(id: "christmas", label: "Christmas", cost: 0, win: "Free holiday theme", badge: nil, colors: ["#ef4444", "#22c55e", "#facc15", "#f8fafc"], accent: "#ef4444", bg: ["#0b1a14", "#1a0f14"]),
-        ThemeDef(id: "sunset", label: "Sunset", cost: 25, win: "Win: Combo Master", badge: "combo_master", colors: ["#fb7185", "#fb923c", "#facc15", "#e879f9"], accent: "#fb923c", bg: ["#2a1030", "#40182a"]),
-        ThemeDef(id: "matrix", label: "Matrix", cost: 40, win: "Win: Fever Rush", badge: "fever_rush", colors: ["#22c55e", "#4ade80", "#10b981", "#a3e635"], accent: "#22c55e", bg: ["#020805", "#04140a"]),
-        ThemeDef(id: "synthwave", label: "Synthwave", cost: 55, win: "Win: Boss Slayer", badge: "boss_slayer", colors: ["#e879f9", "#c084fc", "#22d3ee", "#f472b6"], accent: "#e879f9", bg: ["#140a2e", "#2a0f40"]),
-        ThemeDef(id: "solar", label: "Solar Gold", cost: 75, win: "Win: Sharpshooter", badge: "sharpshooter", colors: ["#facc15", "#fbbf24", "#f59e0b", "#fef08a"], accent: "#facc15", bg: ["#1a1206", "#2a1c08"]),
-        ThemeDef(id: "inferno", label: "Inferno", cost: 95, win: "Win: Insane Legend", badge: "insane_legend", colors: ["#fb7185", "#ef4444", "#f97316", "#fde047"], accent: "#f97316", bg: ["#1a0606", "#2e0c08"])
+        ThemeDef(id: "cyber", label: "Cyber", cost: 0, win: "Starter theme", badge: nil, colors: ["#38bdf8", "#f472b6", "#34d399", "#a78bfa"], accent: "#38bdf8", bg: ["#0b1020", "#131a33"], stage: ["#131c31", "#090d16"]),
+        ThemeDef(id: "christmas", label: "Christmas", cost: 0, win: "Free holiday theme", badge: nil, colors: ["#ef4444", "#22c55e", "#facc15", "#f8fafc"], accent: "#ef4444", bg: ["#0b1a14", "#1a0f14"], stage: ["#102e20", "#05110b"]),
+        ThemeDef(id: "sunset", label: "Sunset", cost: 25, win: "Win: Combo Master", badge: "combo_master", colors: ["#fb7185", "#fb923c", "#facc15", "#e879f9"], accent: "#fb923c", bg: ["#2a1030", "#40182a"], stage: ["#2d1424", "#12080f"]),
+        ThemeDef(id: "matrix", label: "Matrix", cost: 40, win: "Win: Fever Rush", badge: "fever_rush", colors: ["#22c55e", "#4ade80", "#10b981", "#a3e635"], accent: "#22c55e", bg: ["#020805", "#04140a"], stage: ["#0d2115", "#040a06"]),
+        ThemeDef(id: "synthwave", label: "Synthwave", cost: 55, win: "Win: Boss Slayer", badge: "boss_slayer", colors: ["#e879f9", "#c084fc", "#22d3ee", "#f472b6"], accent: "#e879f9", bg: ["#140a2e", "#2a0f40"], stage: ["#251147", "#0d051a"]),
+        ThemeDef(id: "solar", label: "Solar Gold", cost: 75, win: "Win: Sharpshooter", badge: "sharpshooter", colors: ["#facc15", "#fbbf24", "#f59e0b", "#fef08a"], accent: "#facc15", bg: ["#1a1206", "#2a1c08"], stage: ["#2b210d", "#0f0c05"]),
+        ThemeDef(id: "inferno", label: "Inferno", cost: 95, win: "Win: Insane Legend", badge: "insane_legend", colors: ["#fb7185", "#ef4444", "#f97316", "#fde047"], accent: "#f97316", bg: ["#1a0606", "#2e0c08"], stage: ["#331010", "#120505"])
     ]
     static func theme(_ id: String) -> ThemeDef { themes.first { $0.id == id } ?? themes[0] }
 

@@ -54,3 +54,13 @@ func sr(_ i: Double) -> Double {
     let v = sin(i * 127.1 + 311.7) * 43758.5453
     return v - floor(v)
 }
+
+/// A color from 0–255 channels, as the web game writes them.
+func rgba(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> Color {
+    Color(.sRGB, red: r / 255, green: g / 255, blue: b / 255, opacity: a)
+}
+
+func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Path { Path(CGRect(x: x, y: y, width: w, height: h)) }
+
+/// A remainder that is never negative.
+func wrap(_ v: Double, _ m: Double) -> Double { let r = v.truncatingRemainder(dividingBy: m); return r < 0 ? r + m : r }

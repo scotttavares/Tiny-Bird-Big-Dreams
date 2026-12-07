@@ -27,6 +27,8 @@ final class GameModel: ObservableObject {
     let fx = FX()
     let synth = Synth()
     let haptics = Haptics()
+    let gameCenter = GameCenter()
+    private let clips = ClipRecorder()
 
     @Published var hud = HUD()
     @Published var state = GameState.menu
@@ -38,13 +40,24 @@ final class GameModel: ObservableObject {
     /// Bumped whenever saved progress changes, so menus redraw.
     @Published var revision = 0
     @Published var mode: ModeID
+    /// The video of the round just played, once it is saved.
+    @Published var clip: URL?
+    @Published var clipBusy = false
+    /// True while the player is signed in to Game Center.
+    @Published var online = false
+    /// Keeps menus on one side of an open iPhone Duo's fold: padding inside the stage.
+    @Published var page = EdgeInsets()
 
-    /// Screenshot mode, used by scripts/screenshots.sh: launch with `-shot menu|play|result|story|vault|badges|boards|help|share`.
+    /// Screenshot mode, used by scripts/screenshots.sh: launch with `-shot menu|play|result|story|vault|badges|boards|help|share`,
+    /// `-shot fold` (a round on a stage with a fold) or `-shot scene-<theme>` (a round in that theme).
     let shot = UserDefaults.standard.string(forKey: "shot")
     @Published var shotPanel: String?
     private var shotClock = 0.0, shotTap = 0.0, shotStep = 0
 
     private(set) var stageScale = 1.0
+    private var stageSize = CGSize.zero
+    /// `-fold h` or `-fold v` at launch pretends the stage has a fold, to try the layout on any device.
+    private var fakeFold = UserDefaults.standard.string(forKey: "fold")
     private var link: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
     private var toasts: [String] = []
@@ -57,8 +70,16 @@ final class GameModel: ObservableObject {
         profile = Profile(data: data)
         engine = GameEngine(profile: profile)
         mode = profile.data.mode
+        if let shot, shot.hasPrefix("scene-"), let t = GameData.themes.first(where: { "scene-\($0.id)" == shot }) {
+            if !profile.data.themes.contains(t.id) { profile.data.themes.append(t.id) }
+            profile.data.theme = t.id
+        }
+        if shot == "fold", fakeFold == nil { fakeFold = "h" }
         profile.onToast = { [weak self] text in self?.toasts.append(text) }
         profile.onChange = { [weak self] in self?.save() }
+        profile.onBadge = { [weak self] id in self?.gameCenter.earn([id], banner: true) }
+        gameCenter.onChange = { [weak self] on in self?.signedIn(on) }
+        ClipRecorder.sweep()
         applySettings()
         refreshHUD()
     }
@@ -106,7 +127,19 @@ final class GameModel: ObservableObject {
         if !engine.paused {
             engine.tick(dt)
             drainEvents()
-            fx.update(dt, width: engine.width, height: engine.height, fever: engine.state == .playing && engine.feverT > 0)
+            let playing = engine.state == .playing
+            fx.update(dt, width: engine.width, height: engine.height, fever: playing && engine.feverT > 0, slow: playing && engine.slowT > 0,
+                      snow: themeID == "christmas", rains: themeID == "matrix")
+            if clips.recording { // film the stage with the same painter the screen uses
+                let painter = Painter(engine: engine, fx: fx, W: engine.width, H: engine.height, t: time, themeID: engine.themeID, skin: profile.equipped(.skin),
+                                      accent: Color(hex: GameData.theme(engine.themeID).accent), fold: engine.liveFold, record: true)
+                let scale = stageScale
+                clips.tick(dt) { ctx, _ in
+                    var c = ctx
+                    c.scaleBy(x: scale, y: scale)
+                    painter.draw(c)
+                }
+            }
             synth.scheduleMusic(mood: musicMood, theme: themeID)
         }
         if state != engine.state { state = engine.state }
@@ -127,7 +160,7 @@ final class GameModel: ObservableObject {
         shotClock += dt
         guard shot != "splash", shotClock > 0.4 else { return }
         if splash { dismissSplash(); return }
-        let plays = ["play", "result", "share"].contains(shot)
+        let plays = ["play", "result", "share", "fold"].contains(shot) || shot.hasPrefix("scene-")
         if !plays {
             if shotStep == 0, shotClock > 1.4 { shotStep = 1; shotPanel = shot }
             return
@@ -172,9 +205,21 @@ final class GameModel: ObservableObject {
                 fx.palette = GameData.theme(engine.themeID).colors
                 synth.restartBar()
                 summary = nil
+                dropClip()
+                if profile.data.clips && !engine.mode.isVersus { clips.start(stage: stageSize) }
             case let .ended(s):
                 summary = s
                 fx.palette = theme.colors
+                if s.played { gameCenter.submit(s.score, mode: s.mode) }
+                if s.played && s.score > 0 && s.canShare && clips.recording {
+                    clipBusy = true
+                    clips.keep { [weak self] url in
+                        self?.clip = url
+                        self?.clipBusy = false
+                    }
+                } else {
+                    clips.cancel()
+                }
                 save()
             }
         }
@@ -235,10 +280,55 @@ final class GameModel: ObservableObject {
 
     // MARK: Things the player does
 
-    func setStage(_ size: CGSize) {
+    /// `fold` is the strip an open iPhone Duo's fold takes out of the stage, in the stage view's own points.
+    func setStage(_ size: CGSize, fold: CGRect? = nil) {
+        stageSize = size
         stageScale = clamp(Double(min(size.width, size.height)) / 560, 1, 1.7) // bigger screens get bigger orbs, not just more room
         engine.width = Double(size.width) / stageScale
         engine.height = Double(size.height) / stageScale
+        var strip = fold
+        if fakeFold == "v" { strip = CGRect(x: size.width / 2 - 12, y: 0, width: 24, height: size.height) }
+        else if fakeFold == "h" { strip = CGRect(x: 0, y: size.height / 2 - 12, width: size.width, height: 24) }
+        let k = stageScale
+        engine.fold = strip.map { StageRect(x: Double($0.minX) / k, y: Double($0.minY) / k, w: Double($0.width) / k, h: Double($0.height) / k) }
+        var insets = EdgeInsets()
+        if let live = engine.liveFold {
+            let side = Fold.mainSide(live, in: StageRect(x: 0, y: 0, w: engine.width, h: engine.height))
+            insets = EdgeInsets(top: side.y * k, leading: side.x * k, bottom: (engine.height - side.y - side.h) * k, trailing: (engine.width - side.x - side.w) * k)
+        }
+        if insets != page { page = insets }
+    }
+
+    // MARK: Clips and Game Center
+
+    private func dropClip() {
+        clips.cancel()
+        if let old = clip { try? FileManager.default.removeItem(at: old.deletingLastPathComponent()) }
+        clip = nil
+        clipBusy = false
+    }
+
+    func toggleClips() {
+        profile.data.clips.toggle()
+        if !profile.data.clips { clips.cancel(); clipBusy = false }
+        save()
+    }
+    var clipsLabel: String { profile.data.clips ? "Round clips: On" : "Round clips: Off" }
+
+    /// Signed in: send up what this device already has, so badges and bests earned before count.
+    private func signedIn(_ on: Bool) {
+        if online != on { online = on }
+        guard on else { return }
+        gameCenter.earn(profile.data.badges, banner: false)
+        for m in GameData.boardModes { gameCenter.submit(profile.best(m), mode: m) }
+    }
+
+    func showWorldBoard(_ m: ModeID) {
+        if !gameCenter.showBoard(m) { say("Sign in to Game Center in Settings to see world rankings.") }
+    }
+
+    func showAchievements() {
+        if !gameCenter.showAchievements() { say("Sign in to Game Center in Settings to see achievements.") }
     }
 
     func touch(_ p: CGPoint) {

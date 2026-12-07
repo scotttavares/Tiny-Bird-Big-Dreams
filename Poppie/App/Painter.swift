@@ -10,10 +10,20 @@ struct Painter {
     let themeID: String
     let skin: String
     let accent: Color
+    /// The fold of an open iPhone Duo, in stage units, when it splits the stage.
+    var fold: StageRect? = nil
+    /// True for the frames that go into a round clip: they carry the score.
+    var record = false
 
-    private var theme: ThemeDef { GameData.theme(themeID) }
-    private var xmas: Bool { themeID == "christmas" }
-    private var still: Bool { fx.reducedMotion }
+    var theme: ThemeDef { GameData.theme(themeID) }
+    var xmas: Bool { themeID == "christmas" }
+    var still: Bool { fx.reducedMotion }
+    /// Where the countdown and a captured prize go: the middle of the stage, or of the bigger side of a fold.
+    private var focus: (x: Double, y: Double) {
+        guard let f = fold else { return (W / 2, H / 2) }
+        let side = Fold.mainSide(f, in: StageRect(x: 0, y: 0, w: W, h: H))
+        return (side.x + side.w / 2, side.y + side.h / 2)
+    }
 
     func label(_ ctx: GraphicsContext, _ text: String, _ x: Double, _ y: Double, _ px: Double, _ color: Color, weight: Font.Weight = .bold) {
         ctx.draw(Text(text).font(rounded(px, weight)).foregroundStyle(color), at: CGPoint(x, y), anchor: .center)
@@ -186,7 +196,7 @@ struct Painter {
 
     func drawShowcase(_ base: GraphicsContext, _ sc: Showcase) {
         let fly = min(1, sc.t / 0.35), ease = 1 - pow(1 - fly, 3)
-        let x = sc.x + (W / 2 - sc.x) * ease, y = sc.y + (H * 0.42 - sc.y) * ease
+        let x = sc.x + (focus.x - sc.x) * ease, y = sc.y + (focus.y - H * 0.08 - sc.y) * ease
         let fade = max(0, min(1, (sc.dur - sc.t) / 0.3))
         let size = (0.35 + 0.65 * ease) * (1 + (still ? 0 : 0.04 * sin(t * 12)))
         let color = Color(hex: sc.item.color)
@@ -211,149 +221,12 @@ struct Painter {
         label(ctx, sc.desc, 0, 118, 17, Color(hex: "#f8fafc"))
     }
 
-    // MARK: Backdrop
-
-    private func ridge(_ ctx: GraphicsContext, base: Double, amp: Double, seed: Double, step: Double, color: Color, drift: Double = 0) {
-        var pts: [(Double, Double)] = [(0, H)]
-        var x = 0.0
-        while x <= W + step {
-            pts.append((x, base + sin(x * 0.011 + seed + drift) * amp + sin(x * 0.027 + seed * 2.3) * amp * 0.45))
-            x += step
-        }
-        pts.append((W, H))
-        ctx.fill(line(pts, closed: true), with: .color(color))
-    }
-
-    private func drawRain(_ ctx: GraphicsContext) {
-        let glyphs = Array("ｱｲｳｴｵｶｷｸｹｺ0123456789Z:.=*+<>")
-        let cell = 16.0
-        let green = glyphs.map { ctx.resolve(Text(String($0)).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(Color(hex: "#22c55e"))) }
-        let white = glyphs.map { ctx.resolve(Text(String($0)).font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(Color(hex: "#dcfce7"))) }
-        let cols = Int(W / cell) + 1, tt = still ? 3.0 : t
-        for c in 0..<cols {
-            let sp = 5 + sr(Double(c)) * 9, len = 8 + Int(sr(Double(c) + 50) * 10)
-            let rows = Int(H / cell) + len + 4
-            let head = Int(tt * sp + sr(Double(c) + 9) * 60) % rows
-            for k in 0..<len {
-                let row = head - k
-                guard row >= 0, Double(row) * cell < H + cell else { continue }
-                let pick = Int(sr(Double(c) * 31 + Double(row) * 7 + floor(tt * 3 + sr(Double(row + c)) * 3)) * Double(glyphs.count)) % glyphs.count
-                var g = ctx
-                g.opacity = k == 0 ? 0.95 : 0.6 * (1 - Double(k) / Double(len))
-                g.draw(k == 0 ? white[pick] : green[pick], at: CGPoint(Double(c) * cell + cell / 2, Double(row) * cell), anchor: .center)
-            }
-        }
-    }
-
-    private func drawScene(_ ctx: GraphicsContext) {
-        let tt = still ? 0 : t
-        switch themeID {
-        case "cyber": // rainy neon megacity
-            ctx.fill(Path(CGRect(x: 0, y: H * 0.45, width: W, height: H * 0.55)), with: .linearGradient(Gradient(colors: [.clear, Color(hex: "#f97316").opacity(0.12)]), startPoint: CGPoint(0, H * 0.45), endPoint: CGPoint(0, H)))
-            var x = -10.0, i = 0.0
-            while x < W {
-                let w = 26 + sr(i) * 34, h = H * (0.14 + sr(i + 20) * 0.3)
-                ctx.fill(Path(CGRect(x: x, y: H - h, width: w, height: h)), with: .color(Color(hex: "#05080f").opacity(0.86)))
-                var wy = H - h + 8
-                while wy < H - 6 {
-                    var wx = x + 5
-                    while wx < x + w - 5 {
-                        if sr(wx * 3.1 + wy * 1.7) > 0.72 { ctx.fill(Path(CGRect(x: wx, y: wy, width: 2, height: 2)), with: .color(Color(hex: sr(wx + wy) > 0.5 ? "#fdba74" : "#67e8f9").opacity(0.55))) }
-                        wx += 7
-                    }
-                    wy += 9
-                }
-                if sr(i + 40) > 0.55 { // a neon sign
-                    let hex = ["#f472b6", "#f97316", "#a78bfa", "#38bdf8"][Int(sr(i + 60) * 4) % 4]
-                    let flick = 0.6 + 0.4 * sin(tt * (2 + sr(i) * 5) + i)
-                    ctx.stroke(Path(roundedRect: CGRect(x: x + w * 0.3, y: H - h + 14, width: 8, height: 30), cornerRadius: 2), with: .color(Color(hex: hex).opacity(0.5 + 0.4 * flick)), lineWidth: 1.5)
-                }
-                x += w + 3; i += 1
-            }
-            for k in 0..<46 { // rain
-                let kx = sr(Double(k)) * (W + 60) - 30, sp = 500 + sr(Double(k) + 7) * 380
-                let ky = (tt * sp + sr(Double(k) + 3) * H * 2).truncatingRemainder(dividingBy: H + 60) - 30
-                ctx.stroke(line([(kx, ky), (kx - 4, ky + 16)]), with: .color(Color(hex: "#93c5fd").opacity(0.22)), lineWidth: 1)
-            }
-        case "sunset":
-            ctx.fill(circle(W * 0.5, H * 0.62, H * 0.2), with: .radialGradient(Gradient(colors: [Color(hex: "#fde68a").opacity(0.75), Color(hex: "#fb923c").opacity(0.35), .clear]), center: CGPoint(W * 0.5, H * 0.62), startRadius: 0, endRadius: H * 0.2))
-            ridge(ctx, base: H * 0.7, amp: 22, seed: 1, step: 14, color: Color(hex: "#7c2d5a").opacity(0.55), drift: tt * 0.02)
-            ridge(ctx, base: H * 0.8, amp: 26, seed: 4, step: 14, color: Color(hex: "#4a1942").opacity(0.75), drift: tt * 0.04)
-            ridge(ctx, base: H * 0.9, amp: 18, seed: 8, step: 14, color: Color(hex: "#1f0a24").opacity(0.9))
-        case "synthwave":
-            let hy = H * 0.62
-            var sun = ctx
-            sun.clip(to: Path(CGRect(x: 0, y: 0, width: W, height: hy)))
-            sun.fill(circle(W / 2, hy - 10, H * 0.17), with: .linearGradient(Gradient(colors: [Color(hex: "#fde047").opacity(0.8), Color(hex: "#f472b6").opacity(0.8)]), startPoint: CGPoint(0, hy - H * 0.2), endPoint: CGPoint(0, hy)))
-            for k in 0..<5 { ctx.fill(Path(CGRect(x: W / 2 - H * 0.18, y: hy - 14 - Double(k) * 15, width: H * 0.36, height: 3 + Double(k) * 0.4)), with: .color(Color(hex: theme.bg[0]).opacity(0.9))) }
-            let grid = Color(hex: "#e879f9").opacity(0.4)
-            for k in -12...12 { ctx.stroke(line([(W / 2 + Double(k) * 9, hy), (W / 2 + Double(k) * 70, H)]), with: .color(grid), lineWidth: 1) }
-            for k in 0..<9 {
-                let f = (Double(k) + (tt * 0.6).truncatingRemainder(dividingBy: 1)) / 9
-                ctx.stroke(line([(0, hy + (H - hy) * f * f), (W, hy + (H - hy) * f * f)]), with: .color(grid), lineWidth: 1)
-            }
-        case "solar":
-            var rays = ctx
-            rays.blendMode = .plusLighter
-            for k in 0..<14 {
-                let a = tt * 0.05 + Double(k) * .pi * 2 / 14
-                rays.fill(line([(W / 2, -40), (W / 2 + cos(a - 0.07) * H * 1.4, -40 + sin(a - 0.07) * H * 1.4), (W / 2 + cos(a + 0.07) * H * 1.4, -40 + sin(a + 0.07) * H * 1.4)], closed: true), with: .color(Color(hex: "#facc15").opacity(0.05)))
-            }
-            ctx.fill(circle(W / 2, -40, H * 0.32), with: .radialGradient(Gradient(colors: [Color(hex: "#fef08a").opacity(0.6), .clear]), center: CGPoint(W / 2, -40), startRadius: 0, endRadius: H * 0.32))
-        case "inferno":
-            ctx.fill(Path(CGRect(x: 0, y: H * 0.5, width: W, height: H * 0.5)), with: .linearGradient(Gradient(colors: [.clear, Color(hex: "#ef4444").opacity(0.28)]), startPoint: CGPoint(0, H * 0.5), endPoint: CGPoint(0, H)))
-            ridge(ctx, base: H * 0.86, amp: 16, seed: 2, step: 12, color: Color(hex: "#7f1d1d").opacity(0.8), drift: tt * 0.5)
-            ridge(ctx, base: H * 0.91, amp: 12, seed: 6, step: 12, color: Color(hex: "#f97316").opacity(0.75), drift: -tt * 0.7)
-            ridge(ctx, base: H * 0.95, amp: 9, seed: 9, step: 12, color: Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255).opacity(0.88), drift: tt * 0.9)
-        case "christmas":
-            ctx.fill(Path(CGRect(x: 0, y: H - 36, width: W, height: 36)), with: .linearGradient(Gradient(colors: [.clear, Color(hex: "#f8fafc").opacity(0.22)]), startPoint: CGPoint(0, H - 36), endPoint: CGPoint(0, H)))
-            let colors = ["#ef4444", "#22c55e", "#facc15", "#38bdf8"], n = max(8, Int(W / 46))
-            ctx.stroke(line((0...n).map { (W / Double(n) * Double($0), 8 + sin(Double($0) * 1.1) * 4) }), with: .color(Color(hex: "#94a3b8").opacity(0.35)), lineWidth: 1.5)
-            for i in 1..<n {
-                var b = ctx
-                b.opacity = still ? 0.85 : 0.55 + 0.45 * sin(tt * 5 + Double(i) * 1.7)
-                b.fill(circle(W / Double(n) * Double(i), 11 + sin(Double(i) * 1.1) * 4, 6.5), with: .color(Color(hex: colors[i % 4]).opacity(0.3)))
-                b.fill(circle(W / Double(n) * Double(i), 11 + sin(Double(i) * 1.1) * 4, 4), with: .color(Color(hex: colors[i % 4])))
-            }
-        default:
-            break
-        }
-    }
-
-    func drawBackdrop(_ ctx: GraphicsContext) {
-        ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)), with: .linearGradient(Gradient(colors: theme.bg.map { Color(hex: $0) }), startPoint: .zero, endPoint: CGPoint(W, H)))
-        if themeID == "matrix" { drawRain(ctx); return }
-        var glowCtx = ctx
-        glowCtx.blendMode = .plusLighter
-        let feverOn = engine.feverT > 0 && engine.state == .playing
-        for b in fx.blobs { // slow drifting color clouds give the stage depth
-            let x = b.x * W, y = b.y * H, r = b.r * max(W, H)
-            let hex = feverOn ? "#f59e0b" : theme.colors[b.i % theme.colors.count]
-            glowCtx.fill(circle(x, y, r), with: .radialGradient(Gradient(colors: [Color(hex: hex, alpha: 0.13), Color(hex: hex, alpha: 0)]), center: CGPoint(x, y), startRadius: 0, endRadius: r))
-        }
-        drawScene(ctx)
-        for m in fx.motes {
-            let x = m.x * W + sin(m.ph) * 8, y = m.y * H
-            if xmas { // snowflakes
-                let r = m.r + 1.5, d = r * 0.7
-                let flake = Path { p in
-                    p.move(to: CGPoint(x - r, y)); p.addLine(to: CGPoint(x + r, y)); p.move(to: CGPoint(x, y - r)); p.addLine(to: CGPoint(x, y + r))
-                    p.move(to: CGPoint(x - d, y - d)); p.addLine(to: CGPoint(x + d, y + d)); p.move(to: CGPoint(x + d, y - d)); p.addLine(to: CGPoint(x - d, y + d))
-                }
-                ctx.stroke(flake, with: .color(Color(hex: "#f8fafc").opacity(0.3)), lineWidth: 1.1)
-            } else {
-                let tw = 0.5 + 0.5 * sin(m.ph * 1.3)
-                ctx.fill(circle(x, y, m.r * 0.8), with: .color(accent.opacity(0.08 + 0.2 * tw)))
-                if m.r > 3 { ctx.fill(circle(x, y, 1), with: .color(.white.opacity(0.5 * tw))) } // a few stars twinkle
-            }
-        }
-    }
-
     // MARK: The whole frame
 
-    private func chip(_ ctx: GraphicsContext, _ text: String, _ x: Double, _ y: Double, _ color: Color) {
+    private func chip(_ ctx: GraphicsContext, _ text: String, _ at: Double, _ y: Double, _ color: Color, trailing: Bool = false) {
         let resolved = ctx.resolve(Text(text).font(rounded(13, .semibold)).foregroundStyle(color))
-        let size = resolved.measure(in: CGSize(width: W - 2 * x - 16, height: 40))
+        let size = resolved.measure(in: CGSize(width: W - 2 * at - 16, height: 40))
+        let x = trailing ? W - at - size.width - 16 : at
         ctx.fill(Path(roundedRect: CGRect(x: x, y: y - 11, width: size.width + 16, height: 22), cornerRadius: 6), with: .color(Color(hex: "#05080f").opacity(0.62)))
         ctx.draw(resolved, in: CGRect(x: x + 8, y: y - size.height / 2, width: size.width, height: size.height))
     }
@@ -469,13 +342,13 @@ struct Painter {
         } else {
             drawRankBar(base, v)
             if engine.state == .countdown { // meet today's rivals
-                let top = H / 2 + 150
+                let top = focus.y + 150
                 for (i, b) in v.bots.enumerated() {
                     let y = top + Double(i) * 46
                     if y > H - 20 { break }
-                    drawRival(base, b.color, W / 2 - 120, y, 15)
-                    base.draw(Text(b.name).font(rounded(15, .semibold)).foregroundStyle(Color(hex: b.color)), at: CGPoint(W / 2 - 94, y - 8), anchor: .leading)
-                    base.draw(Text(b.tag).font(rounded(12, .semibold)).foregroundStyle(Color(hex: "#cbd5e1")), at: CGPoint(W / 2 - 94, y + 10), anchor: .leading)
+                    drawRival(base, b.color, focus.x - 120, y, 15)
+                    base.draw(Text(b.name).font(rounded(15, .semibold)).foregroundStyle(Color(hex: b.color)), at: CGPoint(focus.x - 94, y - 8), anchor: .leading)
+                    base.draw(Text(b.tag).font(rounded(12, .semibold)).foregroundStyle(Color(hex: "#cbd5e1")), at: CGPoint(focus.x - 94, y + 10), anchor: .leading)
                 }
             }
         }
@@ -572,23 +445,29 @@ struct Painter {
             root.fill(full, with: .radialGradient(Gradient(colors: [c.opacity(0), c.opacity(a)]), center: CGPoint(W / 2, H / 2), startRadius: min(W, H) * 0.35, endRadius: max(W, H) * 0.75))
         }
         if fx.flashT > 0 { root.fill(full, with: .color(fx.flashColor.opacity(fx.flashT / 0.18 * 0.22))) }
+        if let f = fold { // a soft line where the fold runs, so the gap in the orbs reads as meant
+            let seam = f.runsAcross ? box(0, f.y + f.h / 2 - 0.5, W, 1) : box(f.x + f.w / 2 - 0.5, 0, 1, H)
+            root.fill(seam, with: .color(.white.opacity(0.07)))
+        }
+        drawGlass(root)
         if engine.state == .playing && engine.versus == nil { drawChips(root) }
+        if record && engine.state != .countdown { chip(root, "POPPIE · \(grouped(engine.score))", 12, 22, Color(hex: "#f8fafc"), trailing: true) }
         if let sc = engine.showcase, engine.state == .playing { drawShowcase(root, sc) }
         if engine.state == .countdown {
             let n = Int((engine.countdown / engine.cdStep).rounded(.up))
             let f = engine.countdown.truncatingRemainder(dividingBy: engine.cdStep) / engine.cdStep
             var k = root
             k.opacity = min(1, f * 2)
-            k.stroke(arc(W / 2, H / 2, 86, -.pi / 2, -.pi / 2 + .pi * 2 * f), with: .color(accent), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-            label(k, String(max(1, n)), W / 2, H / 2, still ? 96 : 70 + 50 * f, Color(hex: "#f8fafc"))
+            k.stroke(arc(focus.x, focus.y, 86, -.pi / 2, -.pi / 2 + .pi * 2 * f), with: .color(accent), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            label(k, String(max(1, n)), focus.x, focus.y, still ? 96 : 70 + 50 * f, Color(hex: "#f8fafc"))
             var s = root
             s.opacity = 0.85
             let lv = engine.level
             let line1 = engine.mode == .daily ? "Daily · \(engine.twist?.label ?? "")" : lv != nil ? "\(GameData.levelName(engine.storyIndex)) · \(lv!.title)" : "\(engine.cfg.label) · get ready"
-            label(s, line1, W / 2, H / 2 + 112, 16, accent)
+            label(s, line1, focus.x, focus.y + 112, 16, accent)
             if let lv = lv {
-                label(root, GameData.goalText(lv, star: 0), W / 2, H / 2 + 138, 14, Color(hex: "#f8fafc"), weight: .semibold)
-                label(root, lv.tip, W / 2, H / 2 + 160, 12.5, Color(hex: "#cbd5e1"), weight: .medium)
+                label(root, GameData.goalText(lv, star: 0), focus.x, focus.y + 138, 14, Color(hex: "#f8fafc"), weight: .semibold)
+                label(root, lv.tip, focus.x, focus.y + 160, 12.5, Color(hex: "#cbd5e1"), weight: .medium)
             }
         }
     }

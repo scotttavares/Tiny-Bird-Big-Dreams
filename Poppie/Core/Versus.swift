@@ -125,8 +125,10 @@ final class VersusGame {
     private let emit: (GameEvent) -> Void
     private var width: Double, height: Double
     private var nextID = 0
+    /// The fold of an open iPhone Duo, already checked against the stage size (see Fold.usable).
+    var fold: StageRect? { didSet { if fold != oldValue { layout(width: width, height: height) } } }
 
-    init(kind: ModeID, playerName: String, accent: String, colors: [String], rating: Double, width: Double, height: Double,
+    init(kind: ModeID, playerName: String, accent: String, colors: [String], rating: Double, width: Double, height: Double, fold: StageRect? = nil,
          random: @escaping () -> Double = { Double.random(in: 0..<1) }, emit: @escaping (GameEvent) -> Void) {
         self.kind = kind
         target = VersusGame.target(kind)
@@ -135,6 +137,7 @@ final class VersusGame {
         self.random = random
         self.emit = emit
         self.width = width; self.height = height
+        self.fold = fold
         if kind == .race {
             sides = [VersusSide(name: playerName, color: accent)]
             var pool = VersusGame.rivals
@@ -181,6 +184,10 @@ final class VersusGame {
         let a = sides[0]
         if sides.count < 2 {
             a.rect = StageRect(x: 0, y: VersusGame.lanes, w: W, h: H - VersusGame.lanes)
+        } else if let f = fold { // an open iPhone Duo: one side of the fold each
+            let b = sides[1], halves = Fold.sides(f, in: StageRect(x: 0, y: 0, w: W, h: H))
+            if f.runsAcross { b.rect = halves.0; b.flip = true; a.rect = halves.1 }
+            else { a.rect = halves.0; b.rect = halves.1; b.flip = false }
         } else if H >= W * 0.9 { // facing each other across a phone
             let b = sides[1]
             b.rect = StageRect(x: 0, y: 0, w: W, h: H / 2); b.flip = true
@@ -205,8 +212,10 @@ final class VersusGame {
         let r = sd.rect
         var best = (x: r.x + r.w / 2, y: r.y + r.h / 2), bestD = -1.0
         for _ in 0..<10 {
-            let x = r.x + pad + random() * max(10, r.w - pad * 2)
-            let y = r.y + VersusGame.header + pad + random() * max(10, r.h - VersusGame.header - pad * 2)
+            let field = StageRect(x: r.x, y: r.y + VersusGame.header, w: r.w, h: r.h - VersusGame.header)
+            let p = Fold.clear(x: r.x + pad + random() * max(10, r.w - pad * 2), y: r.y + VersusGame.header + pad + random() * max(10, r.h - VersusGame.header - pad * 2),
+                               pad: pad, fold: sides.count < 2 ? fold : nil, in: field)
+            let x = p.x, y = p.y
             var d = Double.infinity
             for o in sd.orbs { d = min(d, hypot(x - o.x, y - o.y) - o.maxR) }
             if let b = sd.bomb { d = min(d, hypot(x - b.x, y - b.y) - b.maxR) }
@@ -417,6 +426,7 @@ final class VersusGame {
                 let pad = o.maxR * 0.6 + 12
                 if o.x < r.x + pad { o.x = r.x + pad; o.vx = abs(o.vx) } else if o.x > r.x + r.w - pad { o.x = r.x + r.w - pad; o.vx = -abs(o.vx) }
                 if o.y < r.y + VersusGame.header + pad { o.y = r.y + VersusGame.header + pad; o.vy = abs(o.vy) } else if o.y > r.y + r.h - pad { o.y = r.y + r.h - pad; o.vy = -abs(o.vy) }
+                if sides.count < 2, o.vx != 0 || o.vy != 0 { Fold.bounce(o, pad: pad, fold: fold) }
                 o.life -= dt
                 if o.life <= 0 {
                     sd.orbs.remove(at: i)
