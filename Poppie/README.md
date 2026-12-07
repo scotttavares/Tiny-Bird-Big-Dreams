@@ -30,7 +30,9 @@ iOS 27.1 SDK, so it is compiled only when `POPPIE_DUO_SDK` is set (Codemagic set
 
 Leaderboards are `poppie.board.<mode>` for Chill, Arcade, Insane, Survival and Daily;
 achievements are `poppie.badge.<badge id>`, one per badge. They must exist in App Store
-Connect under the same ids (see `GameCenter/`).
+Connect under the same ids. `GameCenter/setup.py` creates them from `GameCenter/catalog.json`
+and the pictures in `GameCenter/badges/` (drawn by `make_badges.py`); run it with the
+`poppie-gamecenter` Codemagic workflow.
 
 To open it in Xcode: `xcodegen generate && open Poppie.xcodeproj`.
 

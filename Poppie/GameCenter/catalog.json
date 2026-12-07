@@ -1,0 +1,22 @@
+{
+  "leaderboards": [
+    {"id": "poppie.board.chill", "ref": "Poppie Chill", "name": "Chill", "about": "Best score in a Chill round."},
+    {"id": "poppie.board.arcade", "ref": "Poppie Arcade", "name": "Arcade", "about": "Best score in an Arcade round."},
+    {"id": "poppie.board.insane", "ref": "Poppie Insane", "name": "Insane", "about": "Best score in an Insane round."},
+    {"id": "poppie.board.survival", "ref": "Poppie Survival", "name": "Survival", "about": "Best score in a Survival run."},
+    {"id": "poppie.board.daily", "ref": "Poppie Daily Challenge", "name": "Daily Challenge", "about": "Best score in today's Daily Challenge.", "daily": true}
+  ],
+  "achievements": [
+    {"id": "first_spark", "name": "First Spark", "points": 20, "before": "Score 100 or more in a round.", "after": "You scored 100 or more in a round.", "mark": "100", "color": "#38bdf8"},
+    {"id": "combo_master", "name": "Combo Master", "points": 50, "before": "Reach a streak of 10 pops.", "after": "You reached a streak of 10 pops.", "mark": "x10", "color": "#fb923c"},
+    {"id": "fever_rush", "name": "Fever Rush", "points": 30, "before": "Trigger Fever.", "after": "You triggered Fever.", "mark": "x2", "color": "#22c55e"},
+    {"id": "boss_slayer", "name": "Boss Slayer", "points": 50, "before": "Crack a Boss orb.", "after": "You cracked a Boss orb.", "mark": "BOSS", "color": "#e879f9"},
+    {"id": "sharpshooter", "name": "Sharpshooter", "points": 80, "before": "Finish a round of 10 or more pops with at least 90% accuracy.", "after": "You finished a round with at least 90% accuracy.", "mark": "90%", "color": "#facc15"},
+    {"id": "insane_legend", "name": "Insane Legend", "points": 100, "before": "Score 800 or more in Insane.", "after": "You scored 800 or more in Insane.", "mark": "800", "color": "#f97316"},
+    {"id": "dead_centre", "name": "Dead Center", "points": 80, "before": "Land 5 bullseyes in a row.", "after": "You landed 5 bullseyes in a row.", "mark": "bullseye", "color": "#ef4444"},
+    {"id": "clean_sweep", "name": "Clean Sweep", "points": 60, "before": "Pop all 3 orbs from one Splitter.", "after": "You popped all 3 orbs from one Splitter.", "mark": "3/3", "color": "#a78bfa"},
+    {"id": "survivor", "name": "Survivor", "points": 80, "before": "Pop 40 orbs in one Survival run.", "after": "You popped 40 orbs in one Survival run.", "mark": "40", "color": "#34d399"},
+    {"id": "centurion", "name": "Centurion", "points": 100, "before": "Pop 500 orbs across all rounds.", "after": "You popped 500 orbs across all rounds.", "mark": "500", "color": "#f472b6"},
+    {"id": "champion", "name": "Champion", "points": 100, "before": "Win 3 Rival Races.", "after": "You won 3 Rival Races.", "mark": "1st", "color": "#fde047"}
+  ]
+}
