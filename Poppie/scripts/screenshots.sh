@@ -35,6 +35,10 @@ for KIND in "$@"; do
     capture "$UDID" phone story 7
     capture "$UDID" phone vault 7
     capture "$UDID" phone share 16
+    capture "$UDID" phone fold 11
+    for THEME in cyber christmas sunset matrix synthwave solar inferno; do
+      capture "$UDID" phone "scene-$THEME" 9
+    done
   else
     capture "$UDID" tablet menu 6
     capture "$UDID" tablet play 12

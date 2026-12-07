@@ -2,3 +2,4 @@
 build/
 Poppie.xcodeproj/
 Resources/Info.plist
+Resources/Poppie.entitlements

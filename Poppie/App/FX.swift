@@ -16,6 +16,9 @@ final class FX {
     struct Delayed { var t: Double, x: Double, y: Double, hex: String }
     struct Blob { var x: Double, y: Double, r: Double, a: Double, sp: Double, i: Int }
     struct Mote { var x: Double, y: Double, r: Double, v: Double, ph: Double }
+    /// One falling column of the Matrix theme's code rain. `y` is the head's row.
+    struct RainColumn { var y: Double, sp: Double, len: Int, seed: Int }
+    static let rainCell = 18.0
 
     var particles: [Particle] = []
     var rings: [Ring] = []
@@ -24,6 +27,8 @@ final class FX {
     var delayed: [Delayed] = []
     var blobs: [Blob] = (0..<4).map { Blob(x: .random(in: 0...1), y: .random(in: 0...1), r: .random(in: 0.32...0.54), a: .random(in: 0...6.28), sp: .random(in: 0.012...0.026), i: $0) }
     var motes: [Mote] = (0..<30).map { _ in Mote(x: .random(in: 0...1), y: .random(in: 0...1), r: .random(in: 1.2...3.8), v: .random(in: 0.012...0.042), ph: .random(in: 0...6.28)) }
+    var rain: [RainColumn] = []
+    private var rainWidth = 0.0
     var shakeT = 0.0, shakeDur = 1.0, shakeMag = 0.0
     var flashT = 0.0, flashColor = Color.white
     var punchT = 0.0
@@ -94,9 +99,23 @@ final class FX {
         if particles.count > 520 { particles.removeFirst(particles.count - 520) }
     }
 
+    private func updateRain(_ dt: Double, width: Double, height: Double, pace: Double) {
+        let cols = Int((width / FX.rainCell).rounded(.up)), rows = Double(Int((height / FX.rainCell).rounded(.up)) + 1)
+        if rain.count != cols || rainWidth != width {
+            rainWidth = width
+            rain = (0..<cols).map { _ in RainColumn(y: .random(in: -rows...rows), sp: .random(in: 5...16), len: .random(in: 8...23), seed: .random(in: 0..<997)) }
+        }
+        guard !reducedMotion else { return }
+        for i in rain.indices {
+            rain[i].y += rain[i].sp * dt * pace
+            if rain[i].y - Double(rain[i].len) > rows { rain[i] = RainColumn(y: -.random(in: 0...8), sp: .random(in: 5...16), len: .random(in: 8...23), seed: rain[i].seed) }
+        }
+    }
+
     /// Moves the effects on by `dt` seconds. `fever` adds rising embers.
-    func update(_ dt: Double, width: Double, height: Double, fever: Bool) {
+    func update(_ dt: Double, width: Double, height: Double, fever: Bool, slow: Bool = false, snow: Bool = false, rains: Bool = false) {
         stageWidth = width
+        if rains { updateRain(dt, width: width, height: height, pace: fever ? 1.9 : slow ? 0.4 : 1) }
         if shakeT > 0 { shakeT = max(0, shakeT - dt) }
         if flashT > 0 { flashT = max(0, flashT - dt) }
         if punchT > 0 { punchT = max(0, punchT - dt) }
@@ -135,7 +154,8 @@ final class FX {
             blobs[k].y = clamp(blobs[k].y + sin(blobs[k].a * 1.3) * blobs[k].sp * dt, -0.1, 1.1)
         }
         for k in motes.indices {
-            motes[k].y -= motes[k].v * dt; motes[k].ph += dt
+            motes[k].y += motes[k].v * dt * (snow ? 2.2 : -1) * (slow ? 0.45 : 1); motes[k].ph += dt // snow falls, everything else rises
+            if motes[k].y > 1.03 { motes[k].y = -0.03; motes[k].x = .random(in: 0...1) }
             if motes[k].y < -0.03 { motes[k].y = 1.03; motes[k].x = .random(in: 0...1) }
         }
         if fever && !reducedMotion { // embers rise while Fever burns

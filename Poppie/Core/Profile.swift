@@ -49,6 +49,8 @@ struct SaveData: Codable, Equatable {
     var loginLast = ""
     var loginDay = 0
     var race = RaceState()
+    /// Record each round as a short video for sharing.
+    var clips = true
 
     init() {}
 
@@ -63,7 +65,7 @@ struct SaveData: Codable, Equatable {
         daily = (try? c.decodeIfPresent(DailyState.self, forKey: .daily)) ?? nil
         streakCount = get(.streakCount, 0); streakLast = get(.streakLast, ""); games = get(.games, 0); pops = get(.pops, 0)
         stars = get(.stars, d.stars); own = get(.own, d.own); eq = get(.eq, d.eq); loginLast = get(.loginLast, ""); loginDay = get(.loginDay, 0)
-        race = get(.race, d.race)
+        race = get(.race, d.race); clips = get(.clips, d.clips)
     }
 }
 
@@ -76,6 +78,8 @@ final class Profile {
     var now: () -> Double = { Date().timeIntervalSince1970 }
     var onToast: (String) -> Void = { _ in }
     var onChange: () -> Void = {}
+    /// Called once when a badge is first earned, so the app can pass it on to Game Center.
+    var onBadge: (String) -> Void = { _ in }
     /// Missions finished by the round that just ended, so they are not dealt straight back.
     private(set) var justDone: [String] = []
 
@@ -227,6 +231,7 @@ final class Profile {
         guard !data.badges.contains(id), let info = GameData.badges.first(where: { $0.id == id }) else { return }
         data.badges.append(id)
         onToast("Badge earned: \(info.label)")
+        onBadge(id)
         if let won = GameData.themes.first(where: { $0.badge == id }), !data.themes.contains(won.id) {
             data.themes.append(won.id)
             onToast("Theme won: \(won.label)")
