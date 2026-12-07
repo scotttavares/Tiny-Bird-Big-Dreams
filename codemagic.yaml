@@ -524,7 +524,11 @@ workflows:
           xcode-project build-ipa \
             --project "$XCODE_PROJECT" \
             --scheme "$XCODE_SCHEME" \
-            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD SWIFT_ACTIVE_COMPILATION_CONDITIONS=POPPIE_DUO_SDK"
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD SWIFT_ACTIVE_COMPILATION_CONDITIONS=POPPIE_DUO_SDK" || {
+              # Codemagic hides xcodebuild's output; show what went wrong.
+              grep -h -E "error:|Provisioning profile|requires a provisioning" /tmp/xcodebuild_logs/*.log | sort -u | head -60
+              exit 1
+            }
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log

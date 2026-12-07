@@ -85,6 +85,26 @@ def detail():
     return body["data"]["id"]
 
 
+def capability():
+    """The app's identifier needs the Game Center capability or the signed build is refused."""
+    bundle = os.environ.get("BUNDLE_ID", "com.tinybirdbigdreams.poppie")
+    ids = everything(f"/v1/bundleIds?filter[identifier]={bundle}&limit=200") or []
+    match = next((b for b in ids if b["attributes"].get("identifier") == bundle), None)
+    if not match:
+        return fail(f"find the identifier {bundle}")
+    caps = everything(f"/v1/bundleIds/{match['id']}/bundleIdCapabilities") or []
+    if any(c["attributes"].get("capabilityType") == "GAME_CENTER" for c in caps):
+        return print("Game Center capability already on for " + bundle)
+    status, _ = call("POST", "/v1/bundleIdCapabilities", {"data": {
+        "type": "bundleIdCapabilities",
+        "attributes": {"capabilityType": "GAME_CENTER"},
+        "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": match["id"]}}},
+    }})
+    if status not in (200, 201):
+        return fail("turn the Game Center capability on for " + bundle)
+    print("Game Center capability turned on for " + bundle)
+
+
 def version_of(kind, item_id, created=None):
     """The newest version of a leaderboard or achievement: where its text and picture hang."""
     for inc in (created or {}).get("included", []):
@@ -248,6 +268,7 @@ def by_vendor(items):
 def main():
     with open(os.path.join(HERE, "catalog.json")) as f:
         catalog = json.load(f)
+    capability()
     gc = detail()
     print("Game Center detail " + gc)
     boards = by_vendor(everything(f"/v1/gameCenterDetails/{gc}/gameCenterLeaderboardsV2?limit=200"))
