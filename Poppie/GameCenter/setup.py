@@ -24,19 +24,14 @@ problems = []
 
 def private_key():
     """The key as proper PEM, however the environment flattened its line breaks."""
-    raw = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"].replace("\n", "
-").replace("", "").strip()
+    raw = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"].replace("\n", "\n").strip()
     if raw.startswith("@file:"):
         with open(raw[6:]) as f:
             raw = f.read().strip()
     body = "".join(part for part in raw.split("-----") if part.strip() and "PRIVATE KEY" not in part)
     body = "".join(body.split())
     lines = [body[i:i + 64] for i in range(0, len(body), 64)]
-    return "-----BEGIN PRIVATE KEY-----
-" + "
-".join(lines) + "
------END PRIVATE KEY-----
-"
+    return "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
 
 
 def token():
