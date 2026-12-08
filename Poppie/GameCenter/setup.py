@@ -155,7 +155,7 @@ def leaderboard(gc, spec, existing):
                 "recurrenceDuration": "P1D",
                 "recurrenceRule": "FREQ=DAILY;INTERVAL=1",
             })
-        status, created = call("POST", "/v2/gameCenterLeaderboards?include=versions", {
+        status, created = call("POST", "/v2/gameCenterLeaderboards", {
             "data": {
                 "type": "gameCenterLeaderboards",
                 "attributes": attrs,
@@ -212,7 +212,7 @@ def achievement(gc, spec, existing):
         item_id = found["id"]
         print("  already there")
     else:
-        status, created = call("POST", "/v2/gameCenterAchievements?include=versions", {
+        status, created = call("POST", "/v2/gameCenterAchievements", {
             "data": {
                 "type": "gameCenterAchievements",
                 "attributes": {
