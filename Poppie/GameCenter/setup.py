@@ -22,11 +22,28 @@ LOCALE = "en-US"
 problems = []
 
 
+def private_key():
+    """The key as proper PEM, however the environment flattened its line breaks."""
+    raw = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"].replace("\n", "
+").replace("", "").strip()
+    if raw.startswith("@file:"):
+        with open(raw[6:]) as f:
+            raw = f.read().strip()
+    body = "".join(part for part in raw.split("-----") if part.strip() and "PRIVATE KEY" not in part)
+    body = "".join(body.split())
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return "-----BEGIN PRIVATE KEY-----
+" + "
+".join(lines) + "
+-----END PRIVATE KEY-----
+"
+
+
 def token():
     now = int(time.time())
     return jwt.encode(
         {"iss": os.environ["APP_STORE_CONNECT_ISSUER_ID"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
-        os.environ["APP_STORE_CONNECT_PRIVATE_KEY"],
+        private_key(),
         algorithm="ES256",
         headers={"kid": os.environ["APP_STORE_CONNECT_KEY_IDENTIFIER"]},
     )
