@@ -46,6 +46,18 @@ def token():
 
 def call(method, path, body=None, quiet=False):
     """Returns (status, parsed body). Never raises on an HTTP error."""
+    for attempt in range(4):
+        try:
+            return once(method, path, body, quiet)
+        except (TimeoutError, urllib.error.URLError, ConnectionError) as e:
+            # Apple sometimes just does not answer. Reads are safe to repeat;
+            # a repeated write that did land comes back as a conflict.
+            print(f"  .. {method} {path} did not answer ({e}), try {attempt + 1}")
+            time.sleep(5 * (attempt + 1))
+    return 0, {}
+
+
+def once(method, path, body, quiet):
     url = path if path.startswith("http") else BASE + path
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
