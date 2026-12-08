@@ -24,7 +24,7 @@ problems = []
 
 def private_key():
     """The key as proper PEM, however the environment flattened its line breaks."""
-    raw = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"].replace("\n", "\n").strip()
+    raw = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"].replace(chr(92) + "n", "\n").strip()
     if raw.startswith("@file:"):
         with open(raw[6:]) as f:
             raw = f.read().strip()
