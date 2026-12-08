@@ -152,7 +152,7 @@ def leaderboard(gc, spec, existing):
                 hour=0, minute=0, second=0, microsecond=0)
             attrs.update({
                 "recurrenceStartDate": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "recurrenceDuration": "P1D",
+                "recurrenceDuration": "PT24H",
                 "recurrenceRule": "FREQ=DAILY;INTERVAL=1",
             })
         status, created = call("POST", "/v2/gameCenterLeaderboards", {
