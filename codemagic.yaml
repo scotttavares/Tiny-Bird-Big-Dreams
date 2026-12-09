@@ -452,6 +452,23 @@ workflows:
   #   2. Uses the same "Orbit ASC API key" integration and orbit_signing group
   #      (Secure CERTIFICATE_PRIVATE_KEY) as Orbit and Field Guide.
   # ─────────────────────────────────────────────────────────────────────────
+  # Creates Poppie's Game Center leaderboards and achievements in App Store Connect.
+  # Started by hand; safe to run again (it only adds what is missing).
+  poppie-gamecenter:
+    name: Poppie Game Center setup
+    max_build_duration: 15
+    instance_type: mac_mini_m2
+    working_directory: Poppie/GameCenter
+    integrations:
+      app_store_connect: Orbit ASC API key
+    scripts:
+      - name: Create leaderboards and achievements
+        script: |
+          set -e
+          python3 -m venv /tmp/gc-venv
+          /tmp/gc-venv/bin/pip install --quiet pyjwt cryptography
+          /tmp/gc-venv/bin/python setup.py
+
   poppie-testflight:
     name: Poppie iOS → TestFlight
     max_build_duration: 45
@@ -507,7 +524,11 @@ workflows:
           xcode-project build-ipa \
             --project "$XCODE_PROJECT" \
             --scheme "$XCODE_SCHEME" \
-            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD SWIFT_ACTIVE_COMPILATION_CONDITIONS=POPPIE_DUO_SDK"
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD SWIFT_ACTIVE_COMPILATION_CONDITIONS=POPPIE_DUO_SDK" || {
+              # Codemagic hides xcodebuild's output; show what went wrong.
+              grep -h -E "error:|Provisioning profile|requires a provisioning" /tmp/xcodebuild_logs/*.log | sort -u | head -60
+              exit 1
+            }
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
