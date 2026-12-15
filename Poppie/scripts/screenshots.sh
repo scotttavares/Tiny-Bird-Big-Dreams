@@ -33,6 +33,9 @@ for KIND in "$@"; do
     capture "$UDID" phone play 12
     capture "$UDID" phone result 14
     capture "$UDID" phone story 7
+    capture "$UDID" phone tutorial 6
+    capture "$UDID" phone modes 7
+    capture "$UDID" phone settings 7
     capture "$UDID" phone vault 7
     capture "$UDID" phone share 16
     capture "$UDID" phone fold 11

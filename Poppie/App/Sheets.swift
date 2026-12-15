@@ -20,62 +20,20 @@ struct SheetFrame<Content: View>: View {
     }
 }
 
-struct StorySheet: View {
-    @EnvironmentObject var model: GameModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var world = 0
-
-    var body: some View {
-        let p = model.profile
-        SheetFrame(title: "Story · \(p.totalStars()) / \(GameData.levels.count * 3) ★") {
-            VStack(spacing: 14) {
-                HStack(spacing: 6) {
-                    ForEach(0..<GameData.worlds.count, id: \.self) { w in
-                        Button("\(w + 1)") { world = w }
-                            .buttonStyle(PillButton(filled: w == world, color: w == world ? Color(hex: GameData.theme(GameData.worlds[w].theme).accent) : .white))
-                            .frame(maxWidth: .infinity)
-                            .disabled(!p.levelOpen(w * 6))
-                            .opacity(p.levelOpen(w * 6) ? 1 : 0.35)
-                            .accessibilityLabel("World \(w + 1): \(GameData.worlds[w].name)")
-                    }
-                }
-                let w = GameData.worlds[world]
-                VStack(spacing: 4) {
-                    Text(w.name).font(rounded(26, .heavy)).foregroundStyle(Color(hex: GameData.theme(w.theme).accent))
-                    Text(w.intro).font(rounded(14, .medium)).foregroundStyle(Color(hex: "#cbd5e1")).multilineTextAlignment(.center)
-                    Text(p.data.themes.contains(w.theme) ? "Finish this world for +30 ⚡" : "Finish this world to win the \(GameData.theme(w.theme).label) theme")
-                        .font(rounded(12, .bold)).foregroundStyle(Color(hex: "#facc15"))
-                }
-                ForEach(0..<6, id: \.self) { k in
-                    let i = world * 6 + k, lv = GameData.levels[i], open = p.levelOpen(i), st = p.stars(i)
-                    Button {
-                        dismiss()
-                        model.startStory(i)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(GameData.levelName(i)).font(rounded(17, .heavy)).foregroundStyle(open ? .white : Color(hex: "#64748b")).frame(width: 44)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(lv.title + (k == 5 ? " · Boss" : "")).font(rounded(16, .bold)).foregroundStyle(open ? .white : Color(hex: "#64748b"))
-                                Text(open ? GameData.goalText(lv, star: min(2, st)) : "Clear \(GameData.levelName(i - 1)) to open").font(rounded(12, .medium)).foregroundStyle(Color(hex: "#94a3b8")).multilineTextAlignment(.leading)
-                            }
-                            Spacer(minLength: 6)
-                            Text(open ? String(repeating: "★", count: st) + String(repeating: "☆", count: 3 - st) : "🔒").font(rounded(16, .bold)).foregroundStyle(Color(hex: "#facc15"))
-                        }
-                        .padding(12).frame(maxWidth: .infinity, alignment: .leading).card(14)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!open)
-                    .accessibilityLabel("Level \(GameData.levelName(i)), \(lv.title), \(open ? "\(st) of 3 stars" : "locked")")
-                }
-            }
-        }
-        .onAppear { world = min(GameData.worlds.count - 1, p.nextLevel() / 6) }
-    }
-}
-
 struct VaultSheet: View {
     @EnvironmentObject var model: GameModel
     @State private var tab = 0 // 0 themes, then outfit, skin, pop
+    /// What was just bought, while its celebration is on screen.
+    @State private var bought: Bought?
+    /// Why the last tap bought nothing.
+    @State private var short = ""
+
+    private struct Bought: Equatable {
+        var label: String
+        var theme: String? = nil
+        var kind: ItemKind? = nil
+        var item = ""
+    }
 
     private let grid = [GridItem(.adaptive(minimum: 150), spacing: 10)]
 
@@ -88,6 +46,12 @@ struct VaultSheet: View {
                         Button(name) { tab = i }.buttonStyle(PillButton(filled: i == tab, color: i == tab ? model.accent : .white)).frame(maxWidth: .infinity)
                     }
                 }
+                if !short.isEmpty {
+                    Text(short).font(rounded(14, .heavy)).foregroundStyle(Color(hex: "#fca5a5"))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Capsule().fill(Color(hex: "#ef4444").opacity(0.16)))
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                }
                 LazyVGrid(columns: grid, spacing: 10) {
                     if tab == 0 {
                         ForEach(GameData.themes, id: \.id) { t in
@@ -95,7 +59,11 @@ struct VaultSheet: View {
                             item(label: t.label, note: on ? "In use" : owned ? "Owned · tap to use" : "\(t.cost) ⚡ · or \(t.win.replacingOccurrences(of: "Win: ", with: "earn "))", on: on, locked: !owned) {
                                 HStack(spacing: 5) { ForEach(t.colors, id: \.self) { c in Circle().fill(Color(hex: c)).frame(width: 22, height: 22) } }.frame(height: 64)
                             } action: {
-                                if p.chooseTheme(t.id) { model.applySettings(); model.save() } else { model.say("\(t.cost - p.data.sparks) more ⚡ needed for \(t.label)") }
+                                if p.chooseTheme(t.id) {
+                                    model.applySettings(); model.save()
+                                    short = ""
+                                    if !owned { celebrate(Bought(label: t.label, theme: t.id)) }
+                                } else { refuse("\(t.cost - p.data.sparks) more ⚡ needed for \(t.label)") }
                             }
                         }
                     } else {
@@ -105,7 +73,11 @@ struct VaultSheet: View {
                             item(label: it.label, note: on ? "In use" : owned ? "Owned · tap to use" : "\(it.cost) ⚡", on: on, locked: !owned) {
                                 preview(kind, it.id).frame(height: 64)
                             } action: {
-                                if p.choose(kind, it.id) { model.applySettings(); model.save() } else { model.say("\(it.cost - p.data.sparks) more ⚡ needed for \(it.label)") }
+                                if p.choose(kind, it.id) {
+                                    model.applySettings(); model.save()
+                                    short = ""
+                                    if !owned { celebrate(Bought(label: it.label, kind: kind, item: it.id)) }
+                                } else { refuse("\(it.cost - p.data.sparks) more ⚡ needed for \(it.label)") }
                             }
                         }
                     }
@@ -115,6 +87,34 @@ struct VaultSheet: View {
             }
             .id(model.revision)
         }
+        .overlay {
+            if let b = bought {
+                UnlockBurst(label: b.label, colors: b.theme.map { GameData.theme($0).colors } ?? model.theme.colors) {
+                    if let t = b.theme {
+                        HStack(spacing: 5) { ForEach(GameData.theme(t).colors, id: \.self) { c in Circle().fill(Color(hex: c)).frame(width: 22, height: 22) } }
+                    } else if let kind = b.kind {
+                        preview(kind, b.item).frame(width: 90, height: 90)
+                    }
+                } close: { bought = nil }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: bought)
+        .animation(.spring(duration: 0.25), value: short)
+    }
+
+    private func celebrate(_ b: Bought) {
+        bought = b
+        model.haptics.play(.prize)
+        model.synth.tone(523, 0.12, 0.12, .triangle)
+        model.synth.tone(659, 0.12, 0.12, .triangle, delay: 0.1)
+        model.synth.tone(784, 0.14, 0.12, .triangle, delay: 0.2)
+        model.synth.tone(1047, 0.3, 0.13, .triangle, delay: 0.32)
+    }
+
+    private func refuse(_ why: String) {
+        short = why
+        model.haptics.play(.bad)
     }
 
     private func item<Art: View>(label: String, note: String, on: Bool, locked: Bool, @ViewBuilder art: () -> Art, action: @escaping () -> Void) -> some View {
@@ -219,6 +219,9 @@ struct BoardsSheet: View {
 }
 
 struct HelpSheet: View {
+    @EnvironmentObject var model: GameModel
+    @Environment(\.dismiss) private var dismiss
+
     private let rows: [(String, String)] = [
         ("Pop", "Tap each orb before its ring runs out. Hit the white center for a bullseye worth half as much again."),
         ("Combo", "Every three pops in a row raises your multiplier, up to ×5. A miss or an escaped orb resets it."),
@@ -231,6 +234,7 @@ struct HelpSheet: View {
         ("Survival", "No clock, three lives. Choose a perk every 15 pops."),
         ("Race", "Run against three rivals to 3,000 points. Orange ? orbs hand you a random power-up: freeze, ink, rob or zap your rivals, or shield and double yourself. They will do the same to you."),
         ("Duel", "Two players on one device, first to 1,500. Each of you takes half the screen. Pop ? orbs to ink, shrink, freeze or bomb the other side."),
+        ("Story stars", "Each level has three targets in the same round. The first earns one star and opens the next level. The second and third earn the other two."),
         ("Sparks ⚡", "Earned every round and spent in the Vault on themes, hats, orb skins and pop effects."),
         ("Challenge codes", "After a round, share your code. A friend who enters it plays the exact same orbs and tries to beat your score."),
         ("Round clips", "Each round is saved as a short video you can share from the Share screen. It holds the first minute and is replaced when you play again. Turn clips off on the home screen if the game ever stutters."),
@@ -240,6 +244,13 @@ struct HelpSheet: View {
     var body: some View {
         SheetFrame(title: "How to play") {
             VStack(alignment: .leading, spacing: 10) {
+                if model.state == .menu {
+                    Button {
+                        dismiss()
+                        model.startTutorial()
+                    } label: { Label("Play the practice round", systemImage: "graduationcap.fill").frame(maxWidth: .infinity) }
+                        .buttonStyle(PillButton(color: Color(hex: "#34d399")))
+                }
                 ForEach(rows, id: \.0) { row in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(row.0).font(rounded(16, .heavy)).foregroundStyle(.white)

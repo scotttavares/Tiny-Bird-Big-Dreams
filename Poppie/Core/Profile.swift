@@ -51,6 +51,8 @@ struct SaveData: Codable, Equatable {
     var race = RaceState()
     /// Record each round as a short video for sharing.
     var clips = true
+    /// The first-play tutorial has been shown (finished or skipped).
+    var taught = false
 
     init() {}
 
@@ -65,7 +67,7 @@ struct SaveData: Codable, Equatable {
         daily = (try? c.decodeIfPresent(DailyState.self, forKey: .daily)) ?? nil
         streakCount = get(.streakCount, 0); streakLast = get(.streakLast, ""); games = get(.games, 0); pops = get(.pops, 0)
         stars = get(.stars, d.stars); own = get(.own, d.own); eq = get(.eq, d.eq); loginLast = get(.loginLast, ""); loginDay = get(.loginDay, 0)
-        race = get(.race, d.race); clips = get(.clips, d.clips)
+        race = get(.race, d.race); clips = get(.clips, d.clips); taught = get(.taught, d.taught)
     }
 }
 

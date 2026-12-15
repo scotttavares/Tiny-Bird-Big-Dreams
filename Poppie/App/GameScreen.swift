@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Panel: String, Identifiable {
-    case story, vault, badges, boards, help, share
+    case story, vault, badges, boards, help, share, modes, missions, settings
     var id: String { rawValue }
 }
 
@@ -47,17 +47,19 @@ struct GameScreen: View {
     var body: some View {
         VStack(spacing: 8) {
             HUDBar()
-            FeverBar()
+            if model.state != .menu { FeverBar() }
             ZStack {
                 StageView()
-                if model.state == .menu {
+                if model.state == .menu && !model.tutorial {
                     MenuCard(panel: $panel).padding(model.page).transition(.opacity)
                 }
+                if model.tutorial { TutorialView(tutor: model.tutor).transition(.opacity) }
                 if model.state == .perk { PerkCard().padding(model.page).transition(.scale(scale: 0.92).combined(with: .opacity)) }
                 if model.paused { PauseCard(panel: $panel).padding(model.page).transition(.opacity) }
             }
             .animation(.easeOut(duration: 0.2), value: model.state)
             .animation(.easeOut(duration: 0.15), value: model.paused)
+            .animation(.easeOut(duration: 0.25), value: model.tutorial)
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
@@ -72,6 +74,9 @@ struct GameScreen: View {
                 case .boards: BoardsSheet()
                 case .help: HelpSheet()
                 case .share: ShareSheet()
+                case .modes: ModeSheet()
+                case .missions: MissionsSheet()
+                case .settings: SettingsSheet()
                 }
             }
             .environmentObject(model)
@@ -95,31 +100,42 @@ struct HUDBar: View {
 
     var body: some View {
         let h = model.hud
+        let home = model.state == .menu // between rounds there is no score to show, so the bar stays small
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 MascotView(mood: model.mood, outfit: model.profile.equipped(.outfit), hex: model.theme.accent)
                     .frame(width: 44, height: 44)
                 Text("POPPIE").font(rounded(24, .heavy)).foregroundStyle(model.accent)
                 Spacer()
-                Button(model.paused ? "Resume" : "Pause") { model.togglePause() }
-                    .buttonStyle(PillButton())
-                    .disabled(model.state == .menu || model.state == .perk)
-                    .opacity(model.state == .menu || model.state == .perk ? 0.4 : 1)
+                if home {
+                    Text("\(grouped(h.sparks)) ⚡").font(rounded(17, .heavy)).foregroundStyle(Color(hex: "#facc15"))
+                        .padding(.horizontal, 12).frame(minHeight: 40)
+                        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.black.opacity(0.3)))
+                        .contentTransition(.numericText())
+                        .accessibilityLabel("\(h.sparks) sparks")
+                } else {
+                    Button(model.paused ? "Resume" : "Pause") { model.togglePause() }
+                        .buttonStyle(PillButton())
+                        .disabled(model.state == .perk)
+                        .opacity(model.state == .perk ? 0.4 : 1)
+                }
                 Button { model.cycleSound() } label: {
                     Image(systemName: ["speaker.wave.2.fill", "speaker.fill", "speaker.slash.fill"][model.profile.data.audio])
                 }
                 .buttonStyle(PillButton())
                 .accessibilityLabel(model.soundLabel)
             }
-            HStack(spacing: 4) {
-                stat("Score", h.scoreText ?? grouped(h.score), Color(hex: "#f472b6"))
-                stat("Combo", "×\(h.mult)", Color(hex: "#fbbf24"))
-                stat(h.thirdLabel, h.third, Color(hex: "#a78bfa"))
-                stat(h.timeLabel, h.time, Color(hex: h.timeLow ? "#f87171" : "#34d399"))
-                stat("Sparks", "\(grouped(h.sparks)) ⚡", Color(hex: "#facc15"))
+            if !home {
+                HStack(spacing: 4) {
+                    stat("Score", h.scoreText ?? grouped(h.score), Color(hex: "#f472b6"))
+                    stat("Combo", "×\(h.mult)", Color(hex: "#fbbf24"))
+                    stat(h.thirdLabel, h.third, Color(hex: "#a78bfa"))
+                    stat(h.timeLabel, h.time, Color(hex: h.timeLow ? "#f87171" : "#34d399"))
+                    stat("Sparks", "\(grouped(h.sparks)) ⚡", Color(hex: "#facc15"))
+                }
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.3)))
             }
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.3)))
         }
         .padding(8)
         .card()
@@ -205,58 +221,53 @@ struct PerkCard: View {
     }
 }
 
-/// The home screen, shown over the stage between rounds.
+/// The home screen, shown over the stage between rounds: one way to play, two side trips, and a bar for the rest.
 struct MenuCard: View {
     @EnvironmentObject var model: GameModel
     @Binding var panel: Panel?
-    @State private var code = ""
-    @State private var name = ""
-    @FocusState private var typing: Bool
 
     private var p: Profile { model.profile }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                header
-                if let s = model.summary, s.played, s.showStats { summaryRow(s) }
-                modePicker
-                Button(startLabel) { model.start() }
-                    .buttonStyle(BigButton())
-                HStack(spacing: 8) {
-                    Button { panel = .story } label: {
-                        VStack(spacing: 2) {
-                            Text("Story").font(rounded(16, .heavy))
-                            Text("\(p.totalStars()) / \(GameData.levels.count * 3) ★").font(rounded(11, .semibold)).opacity(0.8)
-                        }.frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 14) {
+                    header
+                    if let s = model.summary, s.played, s.showStats { summaryRow(s) }
+                    VStack(spacing: 8) {
+                        Button(startLabel) { model.start() }.buttonStyle(BigButton())
+                        modeRow
                     }
-                    .buttonStyle(PillButton(color: Color(hex: "#facc15")))
-                    Button { model.startDaily() } label: {
-                        VStack(spacing: 2) {
-                            Text("Daily · \(p.dailyTwist().label)").font(rounded(15, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
-                            Text(p.dayStreak() > 0 ? "Day \(p.dayStreak()) streak · best \(grouped(p.best(.daily)))" : "Same orbs for everyone today").font(rounded(11, .semibold)).opacity(0.8).lineLimit(1).minimumScaleFactor(0.7)
-                        }.frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        Button { panel = .story } label: {
+                            side("Story", "\(p.totalStars()) / \(GameData.levels.count * 3) ★")
+                        }
+                        .buttonStyle(PillButton(color: Color(hex: "#facc15")))
+                        Button { model.startDaily() } label: {
+                            side("Daily", p.dayStreak() > 0 ? "Day \(p.dayStreak()) streak" : p.dailyTwist().label)
+                        }
+                        .buttonStyle(PillButton(color: Color(hex: "#34d399")))
                     }
-                    .buttonStyle(PillButton(color: Color(hex: "#34d399")))
+                    missionsRow
                 }
-                missions
-                HStack(spacing: 6) {
-                    Button("Vault") { panel = .vault }.buttonStyle(PillButton())
-                    Button("Boards") { panel = .boards }.buttonStyle(PillButton())
-                    Button("Badges") { panel = .badges }.buttonStyle(PillButton())
-                    Button("Help") { panel = .help }.buttonStyle(PillButton())
-                }
-                codeRow
-                settings
+                .padding(16)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
             }
-            .padding(16)
+            HStack(spacing: 0) {
+                tab("Vault", "bag.fill", .vault)
+                tab("Boards", "trophy.fill", .boards)
+                tab("Badges", "rosette", .badges)
+                tab("How to play", "questionmark.circle.fill", .help)
+                tab("Settings", "gearshape.fill", .settings)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 4)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
+            .background(Color.black.opacity(0.35))
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(Color(hex: "#05080f").opacity(0.72))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .onAppear { name = p.data.name }
     }
 
     private var startLabel: String {
@@ -264,23 +275,24 @@ struct MenuCard: View {
         if model.mode == .race { return again ? "Race Again" : "Start Race" }
         if model.mode == .duel { return again ? "Rematch" : "Start Duel" }
         if model.engine.challenge != nil && model.summary?.challengeWon == false { return "Retry Challenge" }
-        return again ? "Play Again" : "Start"
+        return again ? "Play Again" : "Play \(GameData.modes[model.mode]?.label ?? "")"
     }
 
     private var header: some View {
         VStack(spacing: 6) {
             Text(model.summary?.title ?? "Ready, \(p.data.name)?")
                 .font(rounded(26, .heavy)).foregroundStyle(.white).multilineTextAlignment(.center).minimumScaleFactor(0.6)
-            Text(model.summary?.desc.isEmpty == false ? model.summary!.desc : (GameData.modes[model.mode]?.blurb ?? ""))
-                .font(rounded(14, .medium)).foregroundStyle(Color(hex: "#cbd5e1")).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            if let desc = model.summary?.desc, !desc.isEmpty {
+                Text(desc).font(rounded(14, .medium)).foregroundStyle(Color(hex: "#cbd5e1")).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
     private func summaryRow(_ s: RoundSummary) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
-                tile("Pops", "\(s.hits)"); tile("Accuracy", "\(s.accuracy)%"); tile("Streak", "\(s.bestStreak)"); tile("Bullseyes", "\(s.bullseyes)"); tile("Earned", "+\(s.sparks) ⚡")
+                tile("Pops", "\(s.hits)"); tile("Accuracy", "\(s.accuracy)%"); tile("Streak", "\(s.bestStreak)"); tile("Earned", "+\(s.sparks) ⚡")
             }
             if s.score > 0 && s.canShare {
                 Button { panel = .share } label: { Label(s.code.isEmpty ? "Share score" : "Share and challenge", systemImage: "square.and.arrow.up") }
@@ -298,88 +310,70 @@ struct MenuCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var modePicker: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                ForEach(GameData.pickerModes, id: \.self) { m in
-                    Button(GameData.modes[m]!.label) { model.pick(m) }
-                        .buttonStyle(PillButton(filled: m == model.mode, color: m == model.mode ? model.accent : .white))
-                        .frame(maxWidth: .infinity)
-                        .accessibilityAddTraits(m == model.mode ? .isSelected : [])
+    /// The chosen mode in one line. Tapping it opens the full list.
+    private var modeRow: some View {
+        Button { panel = .modes } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("MODE").font(rounded(10, .heavy)).foregroundStyle(Color(hex: "#94a3b8"))
+                    Text(GameData.modes[model.mode]?.label ?? "").font(rounded(17, .heavy)).foregroundStyle(.white)
                 }
-            }
-            HStack(spacing: 6) {
-                ForEach(GameData.versusModes, id: \.self) { m in
-                    Button { model.pick(m) } label: {
-                        Text(m == .race ? "Race · vs 3 rivals" : "Duel · 2 players").lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(PillButton(filled: m == model.mode, color: m == model.mode ? model.accent : Color(hex: "#fdba74")))
-                    .accessibilityAddTraits(m == model.mode ? .isSelected : [])
+                Spacer(minLength: 6)
+                if GameData.boardModes.contains(model.mode), p.best(model.mode) > 0 {
+                    Text("Best \(grouped(p.best(model.mode)))").font(rounded(13, .bold)).foregroundStyle(Color(hex: "#a78bfa"))
                 }
+                Text("Change").font(rounded(13, .bold)).foregroundStyle(model.accent)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(model.accent)
             }
-            if model.summary != nil {
-                Text(GameData.modes[model.mode]?.blurb ?? "").font(rounded(12, .medium)).foregroundStyle(Color(hex: "#94a3b8")).multilineTextAlignment(.center)
-            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .card(14)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Mode: \(GameData.modes[model.mode]?.label ?? ""). Change")
     }
 
-    private var missions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("MISSIONS").font(rounded(11, .heavy)).foregroundStyle(Color(hex: "#94a3b8"))
-            ForEach(p.data.missions, id: \.id) { m in
-                if let def = GameData.missions.first(where: { $0.id == m.id }) {
-                    HStack {
-                        Text(def.text).font(rounded(13, .semibold)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Text(def.goal > 1 ? "\(m.p)/\(def.goal) · +\(def.reward) ⚡" : "+\(def.reward) ⚡").font(rounded(12, .bold)).foregroundStyle(Color(hex: "#facc15")).lineLimit(1)
-                    }
-                }
-            }
+    private func side(_ title: String, _ note: String) -> some View {
+        VStack(spacing: 2) {
+            Text(title).font(rounded(16, .heavy))
+            Text(note).font(rounded(11, .semibold)).opacity(0.8).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12).card(14)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var missionsRow: some View {
+        let first = p.data.missions.first.flatMap { m in GameData.missions.first { $0.id == m.id } }
+        return Button { panel = .missions } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checklist").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: "#facc15"))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("MISSIONS").font(rounded(10, .heavy)).foregroundStyle(Color(hex: "#94a3b8"))
+                    Text(first?.text ?? "All done for now").font(rounded(14, .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                }
+                Spacer(minLength: 6)
+                if p.data.missions.count > 1 {
+                    Text("+\(p.data.missions.count - 1) more").font(rounded(12, .bold)).foregroundStyle(Color(hex: "#94a3b8"))
+                }
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: "#94a3b8"))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .card(14)
+        }
+        .buttonStyle(.plain)
         .id(model.revision)
     }
 
-    private var codeRow: some View {
-        HStack(spacing: 6) {
-            TextField("Have a code?", text: $code)
-                .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                .font(.system(size: 16, weight: .semibold, design: .monospaced))
-                .focused($typing)
-                .submitLabel(.go)
-                .onSubmit(playCode)
-                .padding(.horizontal, 12).frame(minHeight: 40)
-                .background(RoundedRectangle(cornerRadius: 11).fill(Color.black.opacity(0.4)))
-            Button("Play code", action: playCode).buttonStyle(PillButton())
+    private func tab(_ title: String, _ icon: String, _ to: Panel) -> some View {
+        Button { panel = to } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 19, weight: .semibold))
+                Text(title).font(rounded(11, .bold)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(Color(hex: "#cbd5e1"))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
         }
-    }
-
-    private func playCode() {
-        typing = false
-        if model.playCode(code) { code = "" } else { model.say("That code does not read. Check it and try again.") }
-    }
-
-    private var settings: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Text("Name").font(rounded(13, .bold)).foregroundStyle(Color(hex: "#94a3b8"))
-                TextField("Player 1", text: $name)
-                    .font(rounded(15, .semibold)).autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit { model.rename(name); name = p.data.name }
-                    .padding(.horizontal, 12).frame(minHeight: 40)
-                    .background(RoundedRectangle(cornerRadius: 11).fill(Color.black.opacity(0.4)))
-            }
-            HStack(spacing: 6) {
-                Button(model.soundLabel) { model.cycleSound() }.buttonStyle(PillButton())
-                Button(p.data.haptics ? "Haptics: On" : "Haptics: Off") { model.toggleHaptics() }.buttonStyle(PillButton())
-            }
-            Button(model.clipsLabel) { model.toggleClips() }.buttonStyle(PillButton())
-            if p.isWeekend() {
-                Text("Weekend: every round pays double sparks.").font(rounded(12, .semibold)).foregroundStyle(Color(hex: "#facc15"))
-            }
-        }
-        .id(model.revision)
+        .buttonStyle(.plain)
     }
 }
