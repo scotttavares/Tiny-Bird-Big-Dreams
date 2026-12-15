@@ -29,6 +29,7 @@ final class GameModel: ObservableObject {
     let haptics = Haptics()
     let gameCenter = GameCenter()
     private let clips = ClipRecorder()
+    let tutor = Tutorial()
 
     @Published var hud = HUD()
     @Published var state = GameState.menu
@@ -47,8 +48,10 @@ final class GameModel: ObservableObject {
     @Published var online = false
     /// Keeps menus on one side of an open iPhone Duo's fold: padding inside the stage.
     @Published var page = EdgeInsets()
+    /// True while the practice round is on the stage instead of the home screen.
+    @Published var tutorial = false
 
-    /// Screenshot mode, used by scripts/screenshots.sh: launch with `-shot menu|play|result|story|vault|badges|boards|help|share`,
+    /// Screenshot mode, used by scripts/screenshots.sh: launch with `-shot menu|play|result|story|vault|badges|boards|help|share|modes|settings|tutorial`,
     /// `-shot fold` (a round on a stage with a fold) or `-shot scene-<theme>` (a round in that theme).
     let shot = UserDefaults.standard.string(forKey: "shot")
     @Published var shotPanel: String?
@@ -124,6 +127,7 @@ final class GameModel: ObservableObject {
         let dt = lastFrame == 0 ? 0 : min(0.05, time - lastFrame)
         lastFrame = time
         if let shot { runShot(shot, dt) }
+        if tutorial { tutor.tick(dt) }
         if !engine.paused {
             engine.tick(dt)
             drainEvents()
@@ -160,6 +164,10 @@ final class GameModel: ObservableObject {
         shotClock += dt
         guard shot != "splash", shotClock > 0.4 else { return }
         if splash { dismissSplash(); return }
+        if shot == "tutorial" {
+            if shotStep == 0 { shotStep = 1; startTutorial() }
+            return
+        }
         let plays = ["play", "result", "share", "fold"].contains(shot) || shot.hasPrefix("scene-")
         if !plays {
             if shotStep == 0, shotClock > 1.4 { shotStep = 1; shotPanel = shot }
@@ -344,6 +352,29 @@ final class GameModel: ObservableObject {
             toasts.append("Day \(profile.data.loginDay) reward: +\(reward) ⚡")
             if profile.isWeekend() { toasts.append("Weekend: every round pays double ⚡") }
         }
+        if shot == nil, !profile.data.taught { startTutorial() }
+    }
+
+    // MARK: The tutorial
+
+    func startTutorial() {
+        guard state == .menu else { return }
+        tutor.model = self
+        tutor.begin()
+        tutorial = true
+    }
+
+    /// Closes the practice round. Finishing it the first time pays a small welcome.
+    func endTutorial() {
+        tutorial = false
+        fx.clear()
+        guard !profile.data.taught else { return }
+        profile.data.taught = true
+        if tutor.done {
+            profile.data.sparks += Tutorial.reward
+            toasts.append("Practice done: +\(Tutorial.reward) ⚡")
+        }
+        save()
     }
 
     func pick(_ m: ModeID) {
