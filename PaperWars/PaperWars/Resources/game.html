@@ -3380,8 +3380,10 @@ const sidesOn = () => drumstickOn() || mistletoeOn(); // the campaigns whose arm
 function holidaySide(army) { return drumstickOn() ? drumstickSide(army) : mistletoeOn() ? (army === 1 ? "elf" : "santa") : null; }
 const sideName = army => mistletoeOn() ? MISTLETOE_SIDES[holidaySide(army)] : DRUMSTICK_SIDES[drumstickSide(army)];
 const winnerName = army => holidaySide(army) === "turkey" ? "Turkeys" : sideName(army); // end titles: "Pilgrims win!" / "Turkeys win!" / "Santas win!" / "Elves win!"
-// What a soldier wears on his head: a namesake's own helmet or beret wins, then the campaign side's costume.
+// What a soldier wears on his head: in Mistletoe everyone wears the Christmas hat, namesakes too (user TestFlight
+// feedback 2026-12-14); otherwise a namesake's own helmet or beret wins, then the campaign side's costume.
 function soldierCostume(u, army) {
+  if (mistletoeOn()) return holidaySide(army);
   if (u.hat === "helmet" || u.hat === "beret") return u.hat;
   return holidaySide(army);
 }
@@ -3877,7 +3879,7 @@ const PRESENT_R = 15, PRESENT_FALL = 6000, POP_MS = 1400;
 const presentsOn = () => mistletoeOn();
 function planPresents(seed) {
   const r = mulberry32((seed ^ 0x9e57) | 0), entry = n => ({n, x: 40 + r() * (W - 80), yf: .35 + r() * .45,
-    delayMs: 1500 + r() * 2500, fallMs: PRESENT_FALL, gift: r() < 1 / 3 ? "bonus" : "confetti"});
+    delayMs: 1500 + r() * 2500, fallMs: PRESENT_FALL, gift: (r(), "bonus")}); // every present holds an extra shot (user 2026-12-14); the draw keeps the plan's sequence
   const n1 = 2 + Math.floor(r() * 11), out = [entry(n1)];
   if (r() < .5) { let n2 = 2 + Math.floor(r() * 11); for (let k = 0; (n2 === n1 || (n2 - n1) % 2 === 0) && k < 50; k++) n2 = 2 + Math.floor(r() * 11);
     if ((n2 - n1) % 2 === 0) n2 = n1 < 12 ? n1 + 1 : n1 - 1; out.push(entry(n2)); } // two presents: turns of different shooters
@@ -4629,7 +4631,7 @@ function applyOutcome(shooter, def, o) {
   // Against the computer there's nothing to hide, so play just moves on once the result has been seen and heard
   // (user, 2026-11-03: no "Your turn" / "Computer's turn" buttons). A tap on the page skips ahead.
   const id = matchId, shots = shooter.shots.length, talk = res.death || res.fart || res.ouch, gone = def ? armyGone(def) : o.gone;
-  const wait = (res.medic && !gone ? 1200 : 0) + (twoAtOnce() ? (gone ? 3200 : talk ? 4200 : 3000) : !vsCpu() ? 8000 : gone ? 3200 : talk ? 3400 : 2000);
+  const wait = (res.medic && !gone ? 1200 : 0) + (twoAtOnce() ? (gone ? 3200 : talk ? 4200 : 3000) : !vsCpu() && bonusTurnOn() ? 8000 : gone ? 3200 : talk ? 3400 : 2000); // pass-and-play hands off by itself, like vs the computer
   setTimeout(() => { if (id === matchId && phase === "result" && players[cur] === shooter && shooter.shots.length === shots) next(); }, wait);
 }
 function resolveShot() {
@@ -6366,7 +6368,7 @@ function updateUI() {
     st.textContent = shotText(lastResult, cur) + (lastResult.spotted ? ` Ink bleed spotted ${lastResult.spotted} new target${lastResult.spotted > 1 ? "s" : ""}!` : "")
       + (lastResult.reinforced ? ` That's ${opts.reinforce} misses in a row: the enemy gets reinforcements!` : "")
       + (armyGone(foe) ? "" : brassBonusOn() ? " Bonus turn for the brass: fire again!" : hitAgainOn() ? " Hit! Fire again!" : "");
-    if (!foe.cpu && !two) btn(armyGone(foe) ? "See the battlefield" : bonusTurnOn() ? "Fire again" : `Pass to ${foe.name}`, "primary", next);
+    if (!foe.cpu && !two && (armyGone(foe) || bonusTurnOn())) btn(armyGone(foe) ? "See the battlefield" : "Fire again", "primary", next); // no "Pass to" button: the hand-off is automatic (user 2026-12-14)
   } else if (phase === "rps") {
     st.textContent = `${p.name}: Rock, Paper or Scissors?`;
   } else if (phase === "rpsReveal") {
