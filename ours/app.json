@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Ours",
+    "slug": "ours",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "ours",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.tinybirdbigdreams.ours"
+    },
+    "android": {
+      "package": "com.tinybirdbigdreams.ours",
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": [
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {}
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
