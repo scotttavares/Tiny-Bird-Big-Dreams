@@ -20,9 +20,9 @@ xcodegen generate --quiet
 
 # Turn on the iPhone Duo code paths only when the SDK has them (iOS 27.1+).
 SDK_VERSION="$(xcrun --sdk "$SDK" --show-sdk-version)"
-CONDITIONS="DEBUG"
+CONDITIONS="DEBUG PAPERWARS_TV_TRIAL" # trial branch only: the phone build opens the TV test
 if [ "$1" = phone ] && python3 -c "import sys; v=tuple(int(x) for x in sys.argv[1].split('.')); sys.exit(0 if v >= (27, 1) else 1)" "$SDK_VERSION"; then
-  CONDITIONS="DEBUG PAPERWARS_DUO_SDK"
+  CONDITIONS="$CONDITIONS PAPERWARS_DUO_SDK"
 fi
 echo "$SDK SDK $SDK_VERSION → SWIFT_ACTIVE_COMPILATION_CONDITIONS='$CONDITIONS'"
 echo "$CONDITIONS" > "$OUT/conditions.txt"

@@ -9,6 +9,9 @@ struct TrialPhoneScreen: View {
         case problem(TrialLinkError)
     }
     @State private var step = Step.ready
+    @State private var guest: TrialGuest?
+    @State private var interrupted = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 24) {
@@ -26,6 +29,12 @@ struct TrialPhoneScreen: View {
         }
         .multilineTextAlignment(.center)
         .padding(32)
+        .onChange(of: scenePhase) {
+            // Locking the phone or leaving the app spoils the test. (Apple's own question only makes the app inactive.)
+            guard scenePhase == .background, isBusy else { return }
+            interrupted = true
+            Task { await guest?.leave() }
+        }
     }
 
     private var isBusy: Bool { if case .busy = step { true } else { false } }
@@ -46,7 +55,9 @@ struct TrialPhoneScreen: View {
 
     private func run() async {
         step = .busy("Looking for the TV...")
+        interrupted = false
         let guest = TrialGuest()
+        self.guest = guest
         do {
             let join = try await guest.join(timeout: .seconds(20))
             step = .busy("Room \(join.room): sending 100 messages. Keep the phone awake.")
@@ -56,6 +67,8 @@ struct TrialPhoneScreen: View {
         } catch {
             step = .problem(error as? TrialLinkError ?? .dropped)
         }
+        if interrupted { step = .problem(.interrupted) }
+        await guest.leave()
     }
 
     private static func time(_ ms: Double) -> String { "\(ms.formatted(.number.precision(.fractionLength(1)))) ms" }
@@ -65,6 +78,7 @@ struct TrialPhoneScreen: View {
         case .denied: "Paper Wars isn't allowed to look for your TV. Turn it on in Settings > Privacy & Security > Local Network, then try again."
         case .notFound: "No TV found. Check that Paper Wars is open on the Apple TV and that both are on the same Wi-Fi."
         case .dropped: "The connection to the TV dropped. Try again."
+        case .interrupted: "The phone locked or left Paper Wars, so this test doesn't count. Try again and keep this screen open."
         }
     }
 }

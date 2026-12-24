@@ -25,32 +25,44 @@ private final class Trial {
     let view = PictureView()
     var results: [CampaignResult] = []
     var finished = false
-    var phone: PingReport?
+    var phone = PhoneState.waiting
     var problem: String?
     var linkProblem: String?
     private var drawing: Task<Void, Never>?
     private var host: TrialHost?
 
+    /// The app is on screen. Coming back from the Home screen starts everything afresh: tvOS may have closed the room.
     func open() {
         guard host == nil else { return }
         UIApplication.shared.isIdleTimerDisabled = true
+        linkProblem = nil
         let host = TrialHost(room: room)
         self.host = host
         Task {
-            do { try await host.start() } catch { linkProblem = "Phones can't join: \(error)" }
-            for await report in host.reports { phone = report }
+            do { try await host.start() } catch { if self.host === host { linkProblem = "Phones can't join: \(error)" } }
+            for await event in host.events where self.host === host { phone = phone.after(event) }
         }
         again()
+    }
+
+    /// The app has left the screen: a test that was cut short must not show a result.
+    func close() {
+        drawing?.cancel()
+        finished = false
+        guard let host else { return }
+        self.host = nil
+        Task { await host.stop() }
     }
 
     func again() {
         let before = drawing
         before?.cancel()
-        results = []
         finished = false
-        problem = nil
+        phone = .waiting
         drawing = Task {
-            await before?.value
+            await before?.value // its last row must not land among the new ones
+            results = []
+            problem = nil
             do {
                 let run = try await Task.detached { try TrialRun() }.value
                 let view = view
@@ -66,6 +78,7 @@ private final class Trial {
 
 struct TrialScreen: View {
     @State private var trial = Trial()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -73,7 +86,9 @@ struct TrialScreen: View {
             if trial.finished || trial.problem != nil { table } else { banner }
         }
         .font(.system(size: 29))
-        .onAppear { trial.open() }
+        .onChange(of: scenePhase, initial: true) {
+            if scenePhase == .active { trial.open() } else if scenePhase == .background { trial.close() }
+        }
         .onPlayPauseCommand { trial.again() }
     }
 
@@ -95,34 +110,37 @@ struct TrialScreen: View {
             Grid(alignment: .trailing, horizontalSpacing: 44, verticalSpacing: 14) {
                 GridRow {
                     Text("Battle").gridColumnAlignment(.leading)
-                    Text("Frames a second"); Text("Slow frame"); Text("Script"); Text("Drawing"); Text("Result")
+                    Text("Frames"); Text("Frames a second"); Text("Slow frame"); Text("Script"); Text("Drawing"); Text("Result")
                 }.foregroundStyle(.secondary)
                 ForEach(trial.results) { result in
                     GridRow {
                         Text(result.campaign.capitalized)
+                        Text(result.total.count, format: .number)
                         Text(result.total.fps, format: .number.precision(.fractionLength(1)))
                         Text(Self.ms(result.total.p95)); Text(Self.ms(result.script.p95)); Text(Self.ms(result.drawing.p95))
                         Text(result.total.passes ? "PASS" : "TOO SLOW").bold()
                     }
                 }
-                Divider()
-                GridRow {
-                    Text("Phone")
-                    if let phone = trial.phone {
-                        Text("\(phone.received) of \(phone.sent) back"); Text(phone.received > 0 ? Self.ms(phone.p95) : "none")
-                        Text("usual"); Text(phone.received > 0 ? Self.ms(phone.median) : "none"); Text(phone.verdict).bold()
-                    } else {
-                        Text(trial.linkProblem ?? "Waiting for a phone").gridCellColumns(5)
-                    }
-                }
             }
             .monospacedDigit()
+            Text(phone).monospacedDigit()
             Button("Run it again (or press Play/Pause)") { trial.again() }
-            Text(Self.device).foregroundStyle(.secondary)
+            Text("These results are only for this Apple TV: \(Self.device)").foregroundStyle(.secondary)
         }
         .padding(60)
         .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 40))
         .foregroundStyle(.white)
+    }
+
+    private var phone: String {
+        if let problem = trial.linkProblem { return problem }
+        return switch trial.phone {
+        case .waiting: "Phone: waiting for one to join"
+        case .testing: "Phone: testing now..."
+        case .left: "Phone: left before the test finished. NO RESULT"
+        case .done(let report) where report.received == 0: "Phone: none of \(report.sent) messages came back. \(report.verdict)"
+        case .done(let report): "Phone: \(report.received) of \(report.sent) messages back, usual \(Self.ms(report.median)), slow \(Self.ms(report.p95)). \(report.verdict)"
+        }
     }
 
     private static func ms(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(1)))) ms" }
@@ -132,6 +150,11 @@ struct TrialScreen: View {
         var info = utsname()
         uname(&info)
         let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        return "\(model), tvOS \(UIDevice.current.systemVersion)"
+        #if DEBUG
+        let build = "slow test build"
+        #else
+        let build = "full-speed build"
+        #endif
+        return "\(model), tvOS \(UIDevice.current.systemVersion), \(build)"
     }
 }

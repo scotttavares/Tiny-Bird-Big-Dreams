@@ -10,7 +10,7 @@ func percentile(_ values: [Double], _ share: Double) -> Double {
 }
 
 enum TrialLinkError: Error, Equatable {
-    case denied, notFound, dropped
+    case denied, notFound, dropped, interrupted
 }
 
 enum RoomCode {
@@ -82,11 +82,12 @@ private extension NWConnection {
     }
 }
 
-/// The TV's side: announces the room, sends every ping straight back, and passes on the phone's report.
+/// The TV's side: announces the room, sends every message straight back, and tells the screen what phones do.
 actor TrialHost {
+    enum Event: Equatable, Sendable { case joined, report(PingReport), left }
     nonisolated let room: String
-    nonisolated let reports: AsyncStream<PingReport>
-    private let tellReport: AsyncStream<PingReport>.Continuation
+    nonisolated let events: AsyncStream<Event>
+    private let tell: AsyncStream<Event>.Continuation
     private let stopAfter: Int
     private var answered = 0
     private var listener: NWListener?
@@ -96,7 +97,7 @@ actor TrialHost {
     init(room: String, stopAfter: Int = .max) {
         self.room = room
         self.stopAfter = stopAfter
-        (reports, tellReport) = AsyncStream.makeStream()
+        (events, tell) = AsyncStream.makeStream()
     }
 
     var port: UInt16? { listener?.port?.rawValue }
@@ -123,11 +124,12 @@ actor TrialHost {
         listener?.cancel()
         phones.forEach { $0.cancel() }
         phones = []
-        tellReport.finish()
+        tell.finish()
     }
 
     private func welcome(_ phone: NWConnection) {
         phones.append(phone)
+        tell.yield(.joined)
         phone.start(queue: TrialNet.queue)
         Task { await listen(to: phone) }
     }
@@ -141,11 +143,27 @@ actor TrialHost {
                 try? await phone.post(message)
                 if answered >= stopAfter { return stop() }
             case .report:
-                if let report = try? JSONDecoder().decode(PingReport.self, from: message.dropFirst()) { tellReport.yield(report) }
+                guard let report = try? JSONDecoder().decode(PingReport.self, from: message.dropFirst()) else { continue }
+                tell.yield(.report(report))
+                try? await phone.post(message) // so the phone knows it arrived
             }
         }
         phone.cancel()
         phones.removeAll { $0 === phone }
+        tell.yield(.left)
+    }
+}
+
+/// What the TV says about the phone. A new phone always wipes the last one's result, so an old PASS can't linger.
+enum PhoneState: Equatable, Sendable {
+    case waiting, testing, left, done(PingReport)
+
+    func after(_ event: TrialHost.Event) -> PhoneState {
+        switch event {
+        case .joined: .testing
+        case .report(let report): .done(report)
+        case .left: self == .testing ? .left : self
+        }
     }
 }
 
@@ -153,6 +171,7 @@ actor TrialHost {
 actor TrialGuest {
     private var tv: NWConnection?
     private var dropped = false
+    private var confirmed = false
     private var sentAt: [UInt32: ContinuousClock.Instant] = [:]
     private var trips: [Double] = []
     private let clock = ContinuousClock() // it keeps counting while the phone is locked
@@ -231,6 +250,7 @@ actor TrialGuest {
 
     private func listen(to tv: NWConnection) async {
         while let message = try? await tv.message() {
+            if message.first == Kind.report.rawValue { confirmed = true }
             guard message.first == Kind.ping.rawValue, message.count == 5 else { continue }
             let number = message.dropFirst().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
             if let sent = sentAt.removeValue(forKey: number) { trips.append(Self.ms(clock.now - sent)) }
@@ -244,7 +264,8 @@ actor TrialGuest {
         trips = []
         let began = clock.now
         for i in 0..<count {
-            guard let tv, !dropped else { break }
+            // More than a second behind means the phone was asleep: the rest are lost, not sent in a burst.
+            guard let tv, !dropped, clock.now - began < .milliseconds(50 * i + 1000) else { break }
             let number = UInt32(i)
             sentAt[number] = clock.now
             let message = Data([Kind.ping.rawValue] + (0..<4).map { UInt8(truncatingIfNeeded: number >> (24 - 8 * UInt32($0))) })
@@ -257,9 +278,16 @@ actor TrialGuest {
         return PingReport(sent: count, received: inTime.count, median: percentile(inTime, 0.5), p95: percentile(inTime, 0.95))
     }
 
+    /// Returns once the TV has said it got the report.
     func send(_ report: PingReport) async throws {
+        confirmed = false
         guard let tv, !dropped else { throw TrialLinkError.dropped }
         try await tv.post(Data([Kind.report.rawValue]) + JSONEncoder().encode(report))
+        let sent = clock.now
+        while !confirmed {
+            guard !dropped, clock.now - sent < .seconds(2) else { throw TrialLinkError.dropped }
+            try await clock.sleep(for: .milliseconds(5))
+        }
     }
 
     func leave() {

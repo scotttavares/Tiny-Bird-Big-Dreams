@@ -66,6 +66,7 @@ actor TrialRun {
             // No TV shows more than 60 a second, so a quick frame waits for the next one's turn.
             try await clock.sleep(until: start + .microseconds(16_667))
         }
+        try Task.checkCancellation() // the time may have run out while the app was away
         return result
     }
 }
