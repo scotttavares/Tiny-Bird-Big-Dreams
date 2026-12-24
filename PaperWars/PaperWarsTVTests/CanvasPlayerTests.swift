@@ -144,9 +144,16 @@ final class GameEngineTests: XCTestCase {
             }
             // The TV runs the same scene the PC recorded: as many numbers, and all but the bubble's text widths the same.
             let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "\(campaign)-900", withExtension: "json"))
-            let recorded = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url)).commands, ours = try engine.frame(ms: 900).commands
-            XCTAssertEqual(ours.count, recorded.count, campaign)
-            XCTAssertLessThan(zip(ours, recorded).filter { abs($0 - $1) > 0.001 }.count, 60, campaign)
+            let recorded = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url)), ours = try engine.frame(ms: 900)
+            XCTAssertEqual(ours.commands.count, recorded.commands.count, campaign)
+            // Texts are numbered as they first appear, so after other frames the same text can have another number.
+            func text(_ number: Double, _ strings: [String]) -> String? { Int(exactly: number).flatMap { strings.indices.contains($0) ? strings[$0] : nil } }
+            let different = zip(ours.commands, recorded.commands).filter { mine, theirs in
+                guard abs(mine - theirs) > 0.001 else { return false }
+                guard let words = text(mine, ours.strings) else { return true }
+                return words != text(theirs, recorded.strings)
+            }
+            XCTAssertLessThan(different.count, 60, campaign)
         }
         XCTAssertThrowsError(try engine.scene("easter")) { XCTAssertTrue("\($0)".contains("easter"), "\($0)") }
         XCTAssertNoThrow(try engine.scene("regular"), "one mistake must not spoil the next call")
