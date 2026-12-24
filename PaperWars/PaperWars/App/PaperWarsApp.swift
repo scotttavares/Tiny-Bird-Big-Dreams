@@ -9,7 +9,11 @@ struct PaperWarsApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if PAPERWARS_TV_TRIAL
+            TrialPhoneScreen()
+            #else
             GameScreen(posture: posture, saves: saves, store: store, gameCenter: gameCenter)
+            #endif
         }
     }
 }

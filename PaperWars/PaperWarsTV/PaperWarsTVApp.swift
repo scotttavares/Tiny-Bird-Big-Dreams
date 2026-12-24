@@ -4,6 +4,6 @@ import SwiftUI
 @main
 struct PaperWarsTVApp: App {
     var body: some Scene {
-        WindowGroup { Text("Paper Wars") }
+        WindowGroup { TrialScreen() }
     }
 }
