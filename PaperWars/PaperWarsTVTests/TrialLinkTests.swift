@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import PaperWarsTV
 
@@ -72,10 +73,61 @@ final class TrialLinkTests: XCTestCase {
         try await guest.join(port: XCTUnwrap(port))
         let report = await guest.ping(count: 3)
         try await guest.send(report)
-        var reports = host.reports.makeAsyncIterator()
-        let seen = await reports.next()
-        XCTAssertEqual(seen, report)
+        await guest.leave()
+        var events = host.events.makeAsyncIterator()
+        for expected in [TrialHost.Event.joined, .report(report), .left] {
+            let seen = await events.next()
+            XCTAssertEqual(seen, expected)
+        }
+        await host.stop()
+    }
+
+    /// Bytes leaving the phone don't mean the TV got them: only the TV's answer does.
+    func testUnconfirmedReportThrows() async throws {
+        let silent = try NWListener(using: .tcp), ready = expectation(description: "listening")
+        silent.newConnectionHandler = { $0.start(queue: .global()) }
+        silent.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        silent.start(queue: .global())
+        await fulfillment(of: [ready], timeout: 5)
+        let guest = TrialGuest()
+        try await guest.join(port: XCTUnwrap(silent.port?.rawValue))
+        do {
+            try await guest.send(PingReport(sent: 1, received: 1, median: 1, p95: 1))
+            XCTFail("nobody confirmed that report")
+        } catch { XCTAssertEqual(error as? TrialLinkError, .dropped) }
+        await guest.leave()
+        silent.cancel()
+    }
+
+    /// A phone that sleeps between two pings and wakes with its connection intact must not catch up in a burst and pass.
+    func testSleepingPhoneFailsTheRun() async throws {
+        let host = TrialHost(room: RoomCode.random())
+        try await host.start()
+        let port = await host.port
+        let guest = TrialGuest()
+        try await guest.join(port: XCTUnwrap(port))
+        async let running = guest.ping(count: 40)
+        try await Task.sleep(for: .milliseconds(300))
+        await guest.fallAsleep()
+        let report = await running
+        XCTAssertEqual(report.sent, 40)
+        XCTAssertLessThan(report.received, 40)
+        XCTAssertFalse(report.passes)
         await guest.leave()
         await host.stop()
     }
+
+    func testTheTVNeverKeepsAnOldResult() {
+        let good = PingReport(sent: 1, received: 1, median: 1, p95: 1)
+        XCTAssertEqual(PhoneState.done(good).after(.joined), .testing)
+        XCTAssertEqual(PhoneState.testing.after(.left), .left)
+        XCTAssertEqual(PhoneState.testing.after(.report(good)), .done(good))
+        XCTAssertEqual(PhoneState.done(good).after(.left), .done(good), "it leaves once it has reported")
+        XCTAssertEqual(PhoneState.waiting.after(.left), .waiting)
+    }
+}
+
+private extension TrialGuest {
+    /// Holds the whole guest still, as iOS does to a locked phone's app.
+    func fallAsleep() { usleep(1_600_000) }
 }

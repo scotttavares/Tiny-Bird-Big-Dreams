@@ -8,6 +8,6 @@ final class TrialPhoneScreenTests: XCTestCase {
     }
 
     func testEveryProblemHasItsOwnWords() {
-        XCTAssertEqual(Set([TrialLinkError.denied, .notFound, .dropped].map(TrialPhoneScreen.message(for:))).count, 3)
+        XCTAssertEqual(Set([TrialLinkError.denied, .notFound, .dropped, .interrupted].map(TrialPhoneScreen.message(for:))).count, 4)
     }
 }
