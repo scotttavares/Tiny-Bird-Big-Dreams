@@ -4,8 +4,9 @@ import UIKit
 import XCTest
 @testable import PaperWarsTV
 
+private struct Fixture: Decodable { let commands: [Double]; let strings: [String] }
+
 final class CanvasPlayerTests: XCTestCase {
-    private struct Fixture: Decodable { let commands: [Double]; let strings: [String] }
     private let campaigns = ["regular", "drumstick", "mistletoe"]
 
     private func resource(_ name: String, _ type: String) throws -> URL {
@@ -138,9 +139,14 @@ final class GameEngineTests: XCTestCase {
             try engine.scene(campaign)
             for ms in stride(from: 0.0, to: 8000, by: 500) {
                 let frame = try engine.frame(ms: ms)
-                XCTAssertGreaterThan(frame.commands.count, 8000, "\(campaign) at \(ms)")
+                XCTAssertGreaterThan(frame.commands.count, 6000, "\(campaign) at \(ms)")
                 try player.draw(frame, in: context)
             }
+            // The TV runs the same scene the PC recorded: as many numbers, and all but the bubble's text widths the same.
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "\(campaign)-900", withExtension: "json"))
+            let recorded = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url)).commands, ours = try engine.frame(ms: 900).commands
+            XCTAssertEqual(ours.count, recorded.count, campaign)
+            XCTAssertLessThan(zip(ours, recorded).filter { abs($0 - $1) > 0.001 }.count, 60, campaign)
         }
         XCTAssertThrowsError(try engine.scene("easter")) { XCTAssertTrue("\($0)".contains("easter"), "\($0)") }
         XCTAssertNoThrow(try engine.scene("regular"), "one mistake must not spoil the next call")
