@@ -3,6 +3,7 @@
 #   pick-simulator.sh phone   → an iPhone Duo if the runtime has one, else the newest iPhone
 #   pick-simulator.sh spread  → an iPhone Duo if available, else the newest iPad (a stand-in
 #                               for the unfolded inner display)
+#   pick-simulator.sh tv      → the newest Apple TV
 set -euo pipefail
 KIND="${1:-phone}"
 
@@ -13,13 +14,15 @@ kind = sys.argv[1]
 devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j", "devices", "available"]))["devices"]
 types = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j", "devicetypes"]))["devicetypes"]
 runtimes = [r for r in json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j", "runtimes", "available"]))["runtimes"]
-            if r.get("platform") == "iOS" or "iOS" in r.get("name", "")]
+            if (r.get("platform") or r.get("name", "")).startswith("tvOS" if kind == "tv" else "iOS")]
 runtimes.sort(key=lambda r: [int(x) for x in r["version"].split(".")])
 if not runtimes:
-    sys.exit("No iOS simulator runtime installed")
+    sys.exit("No simulator runtime installed for: " + kind)
 runtime = runtimes[-1]
 
 def preference(name):
+    if kind == "tv":
+        return 0 if name.startswith("Apple TV") else None
     if "Duo" in name:
         return 0
     if kind == "spread" and name.startswith("iPad Pro 13"):

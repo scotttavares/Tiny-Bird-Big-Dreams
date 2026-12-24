@@ -1,36 +1,43 @@
 #!/usr/bin/env bash
 # Generates the Xcode project, builds with a zero-warnings check, and runs the unit tests.
-# Usage: scripts/ci.sh            (from anywhere; needs Xcode 26+ and xcodegen)
+# Usage: scripts/ci.sh [phone|tv]  (from anywhere; needs Xcode 26+ and xcodegen; no argument = both)
 set -euo pipefail
+
+if [ $# -eq 0 ]; then "$0" phone; "$0" tv; exit 0; fi
+case "$1" in
+  phone) SCHEME=PaperWars; SDK=iphonesimulator ;;
+  tv) SCHEME=PaperWarsTV; SDK=appletvsimulator ;;
+  *) echo "usage: ci.sh [phone|tv]" >&2; exit 2 ;;
+esac
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-OUT="$ROOT/build"
+OUT="$ROOT/build/$1"
 mkdir -p "$OUT"
 
 command -v xcodegen >/dev/null || { echo "xcodegen not found: brew install xcodegen" >&2; exit 1; }
 xcodegen generate --quiet
 
 # Turn on the iPhone Duo code paths only when the SDK has them (iOS 27.1+).
-SDK_VERSION="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+SDK_VERSION="$(xcrun --sdk "$SDK" --show-sdk-version)"
 CONDITIONS="DEBUG"
-if python3 -c "import sys; v=tuple(int(x) for x in sys.argv[1].split('.')); sys.exit(0 if v >= (27, 1) else 1)" "$SDK_VERSION"; then
+if [ "$1" = phone ] && python3 -c "import sys; v=tuple(int(x) for x in sys.argv[1].split('.')); sys.exit(0 if v >= (27, 1) else 1)" "$SDK_VERSION"; then
   CONDITIONS="DEBUG PAPERWARS_DUO_SDK"
 fi
-echo "iOS Simulator SDK $SDK_VERSION → SWIFT_ACTIVE_COMPILATION_CONDITIONS='$CONDITIONS'"
+echo "$SDK SDK $SDK_VERSION → SWIFT_ACTIVE_COMPILATION_CONDITIONS='$CONDITIONS'"
 echo "$CONDITIONS" > "$OUT/conditions.txt"
 
-UDID="$("$ROOT/scripts/pick-simulator.sh" phone)"
+UDID="$("$ROOT/scripts/pick-simulator.sh" "$1")"
 echo "Simulator: $UDID"
-echo "$UDID" > "$OUT/phone-udid.txt"
+echo "$UDID" > "$OUT/udid.txt"
 
 set +e
 xcodebuild \
   -project PaperWars.xcodeproj \
-  -scheme PaperWars \
+  -scheme "$SCHEME" \
   -destination "id=$UDID" \
   -derivedDataPath "$OUT/DerivedData" \
-  -resultBundlePath "$OUT/PaperWars.xcresult" \
+  -resultBundlePath "$OUT/$SCHEME.xcresult" \
   SWIFT_ACTIVE_COMPILATION_CONDITIONS="$CONDITIONS" \
   CODE_SIGNING_ALLOWED=NO \
   clean build-for-testing test-without-building 2>&1 | tee "$OUT/xcodebuild.log"

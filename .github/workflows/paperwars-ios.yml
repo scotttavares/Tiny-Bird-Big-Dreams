@@ -18,7 +18,11 @@ concurrency:
 
 jobs:
   build-test:
-    name: Build and test
+    name: Build and test (${{ matrix.device }})
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [phone, tv]
     runs-on: macos-26
     timeout-minutes: 60
     defaults:
@@ -41,16 +45,20 @@ jobs:
       - name: Install xcodegen
         run: command -v xcodegen || brew install xcodegen
 
+      - name: Get the tvOS simulator if this Xcode has none
+        if: matrix.device == 'tv'
+        run: xcrun simctl list runtimes available | grep tvOS || xcodebuild -downloadPlatform tvOS
+
       - name: Build and test (zero warnings)
-        run: scripts/ci.sh
+        run: scripts/ci.sh ${{ matrix.device }}
 
       - name: Upload logs and results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: paperwars-build
+          name: paperwars-build-${{ matrix.device }}
           path: |
-            PaperWars/build/xcodebuild.log
-            PaperWars/build/warnings.txt
-            PaperWars/build/PaperWars.xcresult
+            PaperWars/build/*/xcodebuild.log
+            PaperWars/build/*/warnings.txt
+            PaperWars/build/*/*.xcresult
           if-no-files-found: ignore

@@ -4,6 +4,7 @@ options:
   bundleIdPrefix: com.tinybirdbigdreams
   deploymentTarget:
     iOS: "26.0"
+    tvOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: en
 
@@ -25,6 +26,7 @@ targets:
     platform: iOS
     sources:
       - path: PaperWars
+      - path: Trial # Apple TV trial branch only: never merged
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tinybirdbigdreams.paperwars
@@ -62,6 +64,9 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        # Apple TV trial branch only.
+        NSBonjourServices: [_paperwars._tcp]
+        NSLocalNetworkUsageDescription: Paper Wars uses your Wi-Fi to join the game on your Apple TV.
 
   PaperWarsTests:
     type: bundle.unit-test
@@ -75,7 +80,58 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.tinybirdbigdreams.paperwars.tests
         GENERATE_INFOPLIST_FILE: YES
 
+  # The Apple TV trial (docs: paper-war/docs/plans/2026-12-24-apple-tv-trial.md). Never merged, never submitted.
+  PaperWarsTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: PaperWarsTV
+        excludes: [Resources]
+      - path: PaperWarsTV/Resources
+        buildPhase: resources
+      - path: Trial
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinybirdbigdreams.paperwars
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: TV Icon
+    info:
+      path: PaperWarsTV/Info.plist
+      properties:
+        CFBundleDisplayName: Paper Wars
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        NSBonjourServices: [_paperwars._tcp]
+        ITSAppUsesNonExemptEncryption: false
+
+  PaperWarsTVTests:
+    type: bundle.unit-test
+    platform: tvOS
+    sources:
+      - path: PaperWarsTVTests
+        excludes: [Fixtures]
+      - path: PaperWarsTVTests/Fixtures
+        buildPhase: resources
+    dependencies:
+      - target: PaperWarsTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinybirdbigdreams.paperwars.tvtests
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
+  PaperWarsTV:
+    build:
+      targets:
+        PaperWarsTV: all
+        PaperWarsTVTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PaperWarsTVTests
   PaperWars:
     build:
       targets:
