@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import WebKit
 
@@ -120,6 +121,10 @@ struct GameWebView: UIViewRepresentable {
                     case .status: await store.refresh()
                     }
                 }
+                return
+            }
+            if GameBridge.asksForRating(message.body) {
+                if let scene = webView?.window?.windowScene { AppStore.requestReview(in: scene) }
                 return
             }
             guard let save = GameBridge.Save(message.body) else { return }

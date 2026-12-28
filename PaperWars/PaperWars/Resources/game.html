@@ -5885,6 +5885,22 @@ function recordMatch(winner, medals) {
   const got = [winner === me ? "a victory" : "", mine.length ? `${mine.length} medal${mine.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ");
   $("recordNote").innerHTML = (got ? `<b>${got[0].toUpperCase() + got.slice(1)}</b> added to ${you} service record. ` : "") +
     `Record: ${r.wins} win${r.wins === 1 ? "" : "s"}, ${r.losses} loss${r.losses === 1 ? "" : "es"}, ${medalTotal(r)} medal${medalTotal(r) === 1 ? "" : "s"}.`;
+  if (winner === me) askForRating(r.wins);
+}
+// ---------- asking for a rating (1.2.1) ----------
+// After a win (never the first), once the medals have shown, the app may put up Apple's own rating question. Never over a
+// replay, the Big Reveal or a sheet, and at most every 120 days. Apple decides whether it really appears (3 times a year at most).
+const RATE = {key: "paperWarsRateAsked", wins: 2, everyMs: 120 * 864e5, waitMs: 6000};
+let rateTimer = 0;
+function askForRating(wins) {
+  clearTimeout(rateTimer);
+  if (!inApp() || wins < RATE.wins) return;
+  let last = 0; try { last = +localStorage.getItem(RATE.key) || 0; } catch (e) {}
+  if (Date.now() - last < RATE.everyMs) return;
+  rateTimer = setTimeout(() => {
+    if (phase !== "over" || $("over").classList.contains("hidden") || ["replayView", "bigReveal", "arsenalSheet", "cabinet"].some(id => !$(id).classList.contains("hidden"))) return;
+    try { localStorage.setItem(RATE.key, String(Date.now())); webkit.messageHandlers.paperWars.postMessage({rate: true}); } catch (e) {}
+  }, RATE.waitMs);
 }
 // ---------- rivalry record (1.2) ----------
 // Online matches only. Kept per opponent call-sign pid (a rerolled call sign is still the same rival): {tag, wins, losses,
