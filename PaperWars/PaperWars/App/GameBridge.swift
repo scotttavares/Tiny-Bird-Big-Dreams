@@ -28,6 +28,11 @@ enum GameBridge {
         }
     }
 
+    /// The page asks for Apple's rating question after a win: `{rate: true}`.
+    static func asksForRating(_ body: Any) -> Bool {
+        (body as? [String: Any])?["rate"] as? Bool == true
+    }
+
     /// A finished replay video the page wants to save or share: `{video: "<base64 mp4>", name: "paper-wars-replay.mp4"}`.
     struct VideoShare: Equatable {
         let data: Data

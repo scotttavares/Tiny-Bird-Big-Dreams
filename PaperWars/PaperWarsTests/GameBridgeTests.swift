@@ -8,6 +8,17 @@ import Testing
     var order: [Int] = []
 }
 
+/// The page asks for Apple's rating question after a win: `{rate: true}`, and nothing else counts.
+struct RatingRequestTests {
+    @Test func onlyRateTrueAsks() {
+        #expect(GameBridge.asksForRating(["rate": true]))
+        #expect(!GameBridge.asksForRating(["rate": false]))
+        #expect(!GameBridge.asksForRating(["store": "buy"]))
+        #expect(!GameBridge.asksForRating("rate"))
+        #expect(GameBridge.Save(["rate": true]) == nil)
+    }
+}
+
 /// Game Center bridge (two-phone multiplayer, Task 5): what the page asks for and what it's told.
 struct GameCenterBridgeTests {
     @Test func testParsesGcOps() {
