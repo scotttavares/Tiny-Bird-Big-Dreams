@@ -49,10 +49,13 @@ shoot() {
   local udid="$1" posture="$2" name="$3" appearance="${4:-light}" extra="${5:-}"
   limit 90 xcrun simctl ui "$udid" appearance "$appearance" || true
   limit 30 xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
-  limit 240 xcrun simctl launch "$udid" "$BUNDLE_ID" \
-    -FGInMemoryStore -FGSeedDemo -FGPostureOverride "$posture" $extra >/dev/null || { echo "launch failed for $name" >&2; return 1; }
+  local launched
+  launched="$(limit 240 xcrun simctl launch "$udid" "$BUNDLE_ID" \
+    -FGInMemoryStore -FGSeedDemo -FGPostureOverride "$posture" $extra)" || { echo "launch failed for $name" >&2; return 1; }
   # The first launch on a freshly booted simulator can take a while to draw its first frame.
   sleep "${SETTLE:-10}"
+  # Simulator apps are processes on the Mac: a picture of the home screen means it quit.
+  kill -0 "${launched##*: }" 2>/dev/null || { echo "the app quit before $name was taken" >&2; return 1; }
   limit 90 xcrun simctl io "$udid" screenshot --type=png "$SHOTS/$name.png" || { echo "screenshot failed for $name" >&2; return 1; }
   echo "saved screenshots/$name.png"
 }
@@ -62,6 +65,13 @@ prepare "$PHONE"
 shoot "$PHONE" closed closed || FAILED="$FAILED closed"
 shoot "$PHONE" closed closed-open light -FGCoverOpen || FAILED="$FAILED closed-open"
 shoot "$PHONE" closed closed-dark dark -FGCoverOpen || FAILED="$FAILED closed-dark"
+shoot "$PHONE" closed closed-studio light "-FGDemoCover tide" || FAILED="$FAILED closed-studio"
+shoot "$PHONE" closed closed-naturalist light "-FGDemoCover butterfly" || FAILED="$FAILED closed-naturalist"
+shoot "$PHONE" closed closed-classic light "-FGDemoCover journal" || FAILED="$FAILED closed-classic"
+shoot "$PHONE" closed closed-open-studio light "-FGCoverOpen -FGDemoCover tide" || FAILED="$FAILED closed-open-studio"
+shoot "$PHONE" closed closed-open-naturalist light "-FGCoverOpen -FGDemoCover butterfly" || FAILED="$FAILED closed-open-naturalist"
+shoot "$PHONE" closed shelf light -FGShowShelf || FAILED="$FAILED shelf"
+shoot "$PHONE" closed cover-picker light -FGShowCovers || FAILED="$FAILED cover-picker"
 
 if [ "$SPREAD" != "$PHONE" ]; then
   prepare "$SPREAD" || FAILED="$FAILED spread-device"
@@ -70,6 +80,9 @@ SETTLE=25 shoot "$SPREAD" book book-warmup >/dev/null 2>&1 || true
 rm -f "$SHOTS/book-warmup.png"
 shoot "$SPREAD" book book || FAILED="$FAILED book"
 shoot "$SPREAD" book book-dark dark || FAILED="$FAILED book-dark"
+shoot "$SPREAD" book book-studio light "-FGDemoCover blocks" || FAILED="$FAILED book-studio"
+shoot "$SPREAD" book book-naturalist light "-FGDemoCover trout" || FAILED="$FAILED book-naturalist"
+shoot "$SPREAD" book book-classic light "-FGDemoCover pines" || FAILED="$FAILED book-classic"
 shoot "$SPREAD" laptop laptop || FAILED="$FAILED laptop"
 shoot "$SPREAD" tent tent || FAILED="$FAILED tent"
 

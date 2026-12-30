@@ -19,14 +19,10 @@ struct ReferenceSlot: View {
     private var reference: ReferenceAsset? { model.currentPage?.reference }
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Theme.paper)
-                .shadow(color: .black.opacity(0.08), radius: 4, y: 1)
-
-            content
-                .clipShape(.rect(cornerRadius: 14))
-        }
+        // It lies straight on the left sheet of the book.
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(.rect(cornerRadius: 6))
         .overlay(alignment: .topTrailing) {
             if reference != nil {
                 optionsMenu

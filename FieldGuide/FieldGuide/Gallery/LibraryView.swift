@@ -4,6 +4,8 @@ import SwiftUI
 /// Notebooks → gallery. Presented as a sheet from the workspace so the canvas stays alive.
 struct LibraryView: View {
     let model: AppModel
+    /// Opens on the shelf instead of the open notebook's pages.
+    var startsOnShelf = false
 
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Notebook.updatedAt, order: .reverse) private var notebooks: [Notebook]
@@ -13,35 +15,24 @@ struct LibraryView: View {
     @State private var isCreating = false
     @State private var newTitle = ""
     @State private var choosingCover: Notebook?
+    @State private var deleting: Notebook?
     @State private var isShowingAppIcons = false
     @State private var isShowingLock = false
     @Environment(AppLock.self) private var appLock
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                ForEach(notebooks) { notebook in
-                    NavigationLink(value: notebook.id) {
-                        NotebookRow(notebook: notebook, isCurrent: notebook.id == model.currentNotebook?.id) {
-                            choosingCover = notebook
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 220), spacing: 24, alignment: .top)], spacing: 28) {
+                    ForEach(notebooks) { notebook in
+                        ShelfTile(notebook: notebook, number: number(of: notebook), isCurrent: notebook.id == model.currentNotebook?.id) {
+                            notebookActions(notebook)
                         }
                     }
-                    .contextMenu {
-                        Button("Change Cover", systemImage: "paintpalette") { choosingCover = notebook }
-                        Button("Rename", systemImage: "pencil") { startRename(notebook) }
-                        Button("Delete", systemImage: "trash", role: .destructive) { model.delete(notebook) }
-                    }
-                    .swipeActions {
-                        Button("Delete", systemImage: "trash", role: .destructive) { model.delete(notebook) }
-                        Button("Rename", systemImage: "pencil") { startRename(notebook) }
-                            .tint(.accentColor)
-                    }
-                    .swipeActions(edge: .leading) {
-                        Button("Cover", systemImage: "paintpalette") { choosingCover = notebook }
-                            .tint(.brown)
-                    }
                 }
+                .padding(24)
             }
+            .background(Theme.chrome)
             .navigationTitle("Notebooks")
             .navigationDestination(for: UUID.self) { id in
                 if let notebook = notebooks.first(where: { $0.id == id }) {
@@ -76,6 +67,14 @@ struct LibraryView: View {
                     choosingCover = notebook
                 }
             }
+            .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: deleteBinding, titleVisibility: .visible) {
+                Button("Delete Notebook", role: .destructive) {
+                    if let deleting { model.delete(deleting) }
+                    deleting = nil
+                }
+            } message: {
+                Text("Its pages are deleted from all your devices. You can’t undo this.")
+            }
             .sheet(item: $choosingCover) { notebook in
                 CoverPickerSheet(model: model, notebook: notebook)
             }
@@ -95,7 +94,7 @@ struct LibraryView: View {
             }
         }
         .onAppear {
-            if let current = model.currentNotebook, path.isEmpty {
+            if !startsOnShelf, let current = model.currentNotebook, path.isEmpty {
                 path = [current.id]
             }
         }
@@ -105,52 +104,91 @@ struct LibraryView: View {
         Binding { renaming != nil } set: { if !$0 { renaming = nil } }
     }
 
+    private var deleteBinding: Binding<Bool> {
+        Binding { deleting != nil } set: { if !$0 { deleting = nil } }
+    }
+
+    /// The notebook's number, oldest first, as printed on its cover.
+    private func number(of notebook: Notebook) -> Int {
+        notebooks.count { $0.createdAt < notebook.createdAt } + 1
+    }
+
+    @ViewBuilder
+    private func notebookActions(_ notebook: Notebook) -> some View {
+        Button("Change Cover", systemImage: "paintpalette") { choosingCover = notebook }
+        Button("Rename", systemImage: "pencil") { startRename(notebook) }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = notebook }
+    }
+
     private func startRename(_ notebook: Notebook) {
         renameText = notebook.title
         renaming = notebook
     }
 }
 
-private struct NotebookRow: View {
+/// A notebook on the shelf: its cover, opening its pages, with its name and a menu underneath.
+private struct ShelfTile<Actions: View>: View {
     let notebook: Notebook
+    let number: Int
     let isCurrent: Bool
-    /// Tapping the little cover changes it; tapping the rest of the row opens the notebook.
-    let onChangeCover: () -> Void
+    @ViewBuilder let actions: Actions
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button(action: onChangeCover) {
-                NotebookCoverArt(title: notebook.title, theme: notebook.theme, seed: notebook.id.uuidString)
-                    .frame(width: 44, height: 72)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 2, bottomLeadingRadius: 2, bottomTrailingRadius: 5, topTrailingRadius: 5))
-                    .shadow(color: .black.opacity(0.25), radius: 2, x: 1, y: 2)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "paintpalette.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(4)
-                            .background(.black.opacity(0.55), in: .circle)
-                            .offset(x: 6, y: 6)
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink(value: notebook.id) {
+                NotebookCoverArt(title: notebook.title, theme: notebook.theme, seed: notebook.id.uuidString, number: number)
+                    .bookShape(aspect: NotebookCoverArt.shelfAspect)
+                    .overlay(alignment: .topTrailing) {
+                        if isCurrent {
+                            Image(systemName: "bookmark.fill")
+                                .font(.title2)
+                                .foregroundStyle(notebook.theme.accent)
+                                .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
+                                .padding(.trailing, 12)
+                                .offset(y: -5)
+                                .accessibilityHidden(true)
+                        }
                     }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Change cover for \(notebook.title)")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(notebook.title)
-                    .font(.headline)
-                Text("\(notebook.allPages.count) pages · \(notebook.updatedAt.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            if isCurrent {
-                Spacer()
-                Image(systemName: "bookmark.fill")
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityLabel("Open notebook")
+            .buttonStyle(.plain)
+            .contextMenu { actions }
+            .accessibilityLabel(isCurrent ? "\(notebook.title), open now" : notebook.title)
+            .accessibilityHint("Shows its pages.")
+
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notebook.title)
+                        .font(.system(.headline, design: .serif))
+                        .lineLimit(2)
+                    Text(notebook.allPages.count == 1 ? "1 page" : "\(notebook.allPages.count) pages")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .foregroundStyle(Theme.inkText)
+                Spacer(minLength: 0)
+                Menu {
+                    actions
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.inkText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .offset(x: 10, y: -10)
+                .accessibilityLabel("More for \(notebook.title)")
             }
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// Trims a cover to a book: square at the spine, rounded at the open edge, resting on the desk.
+    func bookShape(aspect: CGFloat) -> some View {
+        aspectRatio(aspect, contentMode: .fit)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 10, topTrailingRadius: 10))
+            .shadow(color: .black.opacity(0.18), radius: 1, x: 1, y: 1)
+            .shadow(color: .black.opacity(0.28), radius: 9, x: 2, y: 8)
     }
 }
 
@@ -164,12 +202,27 @@ struct CoverPickerSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: 18)], spacing: 22) {
-                    ForEach(NotebookTheme.allCases) { theme in
-                        coverOption(theme)
+                LazyVStack(alignment: .leading, spacing: 34) {
+                    ForEach(NotebookLook.allCases) { look in
+                        VStack(alignment: .leading, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(look.name)
+                                    .font(.system(.title2, design: .serif, weight: .semibold))
+                                    .accessibilityAddTraits(.isHeader)
+                                Text(look.subtitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .foregroundStyle(Theme.inkText)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 180), spacing: 22)], spacing: 24) {
+                                ForEach(look.covers) { theme in
+                                    coverOption(theme)
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(20)
+                .padding(24)
             }
             .background(Theme.chrome)
             .navigationTitle("Choose a Cover")
@@ -190,11 +243,9 @@ struct CoverPickerSheet: View {
         } label: {
             VStack(spacing: 8) {
                 NotebookCoverArt(title: notebook.title, theme: theme, seed: notebook.id.uuidString)
-                    .aspectRatio(NotebookCoverArt.designSize.width / NotebookCoverArt.designSize.height, contentMode: .fit)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 8, topTrailingRadius: 8))
-                    .shadow(color: .black.opacity(0.25), radius: 4, x: 1, y: 2)
+                    .bookShape(aspect: NotebookCoverArt.shelfAspect)
                     .overlay {
-                        UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 8, topTrailingRadius: 8)
+                        UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 14, topTrailingRadius: 14)
                             .strokeBorder(Color.accentColor, lineWidth: isSelected ? 3 : 0)
                             .padding(-5)
                     }

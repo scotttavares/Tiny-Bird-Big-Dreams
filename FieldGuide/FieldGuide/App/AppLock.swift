@@ -191,7 +191,7 @@ struct LockScreen: View {
     var body: some View {
         ZStack {
             Theme.chrome.ignoresSafeArea()
-            NotebookCoverArt(title: cover.title, theme: cover.theme, seed: cover.seed, number: cover.number)
+            NotebookCoverArt(title: cover.title, theme: cover.theme, seed: cover.seed, number: cover.number, bottomInset: 150)
                 .clipShape(.rect(cornerRadius: 18))
                 .padding(.horizontal, 24)
                 .padding(.vertical, 40)

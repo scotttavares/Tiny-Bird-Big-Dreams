@@ -1,115 +1,223 @@
 import SwiftUI
 import UIKit
 
-/// Drawing tools. `.full` for the open postures, `.compact` for the closed (outer display) strip.
+/// Drawing tools, in the notebook's look. Heirloom stands its pens in a tray; the others keep one
+/// small bar whose tool button opens every tool with its ink and size.
 struct ToolStrip: View {
-    enum Style {
-        case full
-        case compact
-    }
-
     @Bindable var store: CanvasStore
-    var style: Style = .full
+    let look: NotebookLook
     /// Opens the stickers and photos sheet.
     var onStickers: () -> Void = {}
 
     @State private var customColor: Color = .black
-    @State private var tuningTool: CanvasStore.ToolKind?
+    @State private var openPanel: Panel?
     @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 44
 
+    private enum Panel: Equatable {
+        case tools
+        case ink
+        /// One of Heirloom's pens.
+        case tuning(CanvasStore.ToolKind)
+    }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                toolButtons
-                Button(action: onStickers) {
-                    Image(systemName: store.isArranging ? "face.smiling.inverse" : "face.smiling")
-                        .font(.title3)
-                        .frame(width: buttonSize, height: buttonSize)
-                        .foregroundStyle(store.isArranging ? Theme.onAccent : Theme.inkText)
-                        .background(store.isArranging ? Color.accentColor : .clear, in: .rect(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stickers and photos")
-                divider
-                if style == .full {
-                    swatches
-                    ColorPicker("Custom ink", selection: customColorBinding, supportsOpacity: false)
-                        .labelsHidden()
-                        .frame(width: buttonSize, height: buttonSize)
-                        .accessibilityLabel("Custom ink color")
-                    divider
-                    widthSlider
-                        .frame(width: 140)
-                    divider
-                } else {
-                    colorMenu
-                    widthMenu
-                    PaperStylePicker(store: store)
-                    if store.referenceImage != nil {
-                        TracingToggle(store: store)
-                    }
-                }
-                if style == .full {
-                    PaperStylePicker(store: store)
-                    TracingToggle(store: store)
-                }
+        ViewThatFits(in: .horizontal) {
+            strip(swatchCount: look == .heirloom ? 5 : 0)
+            strip(swatchCount: 0)
+            ScrollView(.horizontal, showsIndicators: false) {
+                strip(swatchCount: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .scrollClipDisabled()
         }
-        .background(.regularMaterial, in: .rect(cornerRadius: 18))
+        .frame(maxWidth: .infinity)
         .sensoryFeedback(.selection, trigger: store.toolKind)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Drawing tools")
     }
 
+    private func strip(swatchCount: Int) -> some View {
+        HStack(spacing: 0) {
+            if look == .heirloom {
+                pens
+            } else {
+                undoButtons
+                toolButton
+            }
+            if swatchCount > 0 {
+                HStack(spacing: 0) { swatches(InkSwatch.palette.prefix(swatchCount), ring: look.toolInk.color) }
+                    .padding(.leading, 8)
+            }
+            inkButton
+            stickersButton
+            PaperStylePicker(store: store)
+            if store.referenceImage != nil {
+                TracingToggle(store: store)
+            }
+        }
+        .padding(.horizontal, look == .heirloom ? 0 : 8)
+        .frame(maxHeight: .infinity)
+        .foregroundStyle(look.toolInk.color)
+        .lookBar(look, fill: look.toolBar)
+        .padding(.vertical, look == .heirloom ? 0 : 3)
+    }
+
     // MARK: Pieces
 
-    private var toolButtons: some View {
+    private func isOpen(_ panel: Panel) -> Binding<Bool> {
+        Binding { openPanel == panel } set: { if !$0, openPanel == panel { openPanel = nil } }
+    }
+
+    private var undoButtons: some View {
+        HStack(spacing: 0) {
+            barButton("Undo", "arrow.uturn.backward", enabled: store.canUndo) { store.undo() }
+            barButton("Redo", "arrow.uturn.forward", enabled: store.canRedo) { store.redo() }
+        }
+    }
+
+    private func barButton(_ title: String, _ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .frame(width: buttonSize * 0.9, height: buttonSize)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel(title)
+    }
+
+    private var toolButton: some View {
+        Button {
+            openPanel = .tools
+        } label: {
+            StrokePreview(kind: store.toolKind, width: store.widthFraction, color: look.toolInk.color)
+                .padding(.horizontal, 8)
+                .frame(minHeight: buttonSize)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: isOpen(.tools)) { toolsPanel }
+        .accessibilityLabel("Tool")
+        .accessibilityValue(store.toolKind.title)
+        .accessibilityHint("Shows every tool, with ink and size.")
+    }
+
+    private var inkButton: some View {
+        Button {
+            openPanel = .ink
+        } label: {
+            Circle()
+                .fill(Color(uiColor: store.inkColor))
+                .overlay { Circle().strokeBorder(look == .heirloom ? Color(hex: 0xC9A052) : look.toolInk.color, lineWidth: 2) }
+                .frame(width: 28, height: 28)
+                .frame(width: buttonSize, height: buttonSize)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: isOpen(.ink)) { panel("Ink") { inkGrid; sizeRow } }
+        .accessibilityLabel("Ink color")
+        .accessibilityValue(InkSwatch.palette.first { store.inkColor.isApproximately($0.uiColor) }?.name ?? "Custom")
+    }
+
+    private var stickersButton: some View {
+        Button(action: onStickers) {
+            Image(systemName: store.isArranging ? "face.smiling.inverse" : "face.smiling")
+                .font(.title3)
+                .frame(width: buttonSize, height: buttonSize)
+                .foregroundStyle(store.isArranging ? look.toolBar.color : look.toolInk.color)
+                .background(store.isArranging ? look.toolInk.color : .clear, in: .circle)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stickers and photos")
+    }
+
+    /// Heirloom: tap a pen to pick it up, and tap it again (or hold it) for its ink and size.
+    private var pens: some View {
         ForEach(CanvasStore.ToolKind.allCases) { kind in
-            let isSelected = store.toolKind == kind
+            let isSelected = store.toolKind == kind && !store.isArranging
             Button {
-                store.toolKind = kind
+                if isSelected, kind != .eraser { openPanel = .tuning(kind) } else { store.toolKind = kind }
             } label: {
-                Image(systemName: kind.symbol)
-                    .font(.title3)
-                    .frame(width: buttonSize, height: buttonSize)
-                    .foregroundStyle(isSelected ? Theme.onAccent : Theme.inkText)
-                    .background(isSelected ? Color.accentColor : .clear, in: .rect(cornerRadius: 12))
+                PenArt(kind: kind, ink: Color(uiColor: store.inkColor))
+                    .frame(width: 26, height: 64)
+                    .offset(y: isSelected ? -12 : 8)
+                    .animation(.snappy(duration: 0.2), value: isSelected)
+                    .frame(width: buttonSize, height: buttonSize + 12)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            // Hold a tool for its colour and size, wherever they are on this strip.
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.4).onEnded { _ in
                     store.toolKind = kind
-                    if kind != .eraser { tuningTool = kind }
+                    if kind != .eraser { openPanel = .tuning(kind) }
                 }
             )
-            .popover(isPresented: Binding { tuningTool == kind } set: { if !$0 { tuningTool = nil } }) {
-                toolTuning(kind)
-            }
+            .popover(isPresented: isOpen(.tuning(kind))) { panel(kind.title) { inkGrid; sizeRow } }
             .accessibilityLabel(kind.title)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 
-    private func toolTuning(_ kind: CanvasStore.ToolKind) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(kind.title)
-                .font(.headline)
-                .foregroundStyle(Theme.inkText)
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(buttonSize * 0.85), spacing: 4), count: 5), spacing: 4) {
-                swatches
+    // MARK: Panels
+
+    private var toolsPanel: some View {
+        panel("Tools") {
+            HStack(spacing: 4) {
+                ForEach(CanvasStore.ToolKind.allCases) { kind in
+                    let isSelected = store.toolKind == kind
+                    Button {
+                        store.toolKind = kind
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: kind.symbol)
+                                .font(.title3)
+                                .frame(height: 26)
+                            Text(kind.title)
+                                .font(.caption2)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .frame(width: buttonSize * 1.15, height: buttonSize * 1.25)
+                        .foregroundStyle(isSelected ? look.onAccent.color : Theme.inkText)
+                        .background(isSelected ? look.accent.color : .clear, in: .rect(cornerRadius: 12))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(kind.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
             }
-            widthSlider
-                .frame(width: 220)
+            inkGrid
+            sizeRow
         }
-        .padding(14)
+    }
+
+    private func panel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(.headline, design: .serif))
+            content()
+        }
+        .foregroundStyle(Theme.inkText)
+        .padding(16)
         .presentationCompactAdaptation(.popover)
     }
 
-    private var swatches: some View {
-        ForEach(InkSwatch.palette) { swatch in
+    private var inkGrid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(buttonSize), spacing: 4), count: 5), alignment: .leading, spacing: 4) {
+            swatches(InkSwatch.palette[...], ring: Theme.inkText)
+            ColorPicker("Custom ink", selection: customColorBinding, supportsOpacity: false)
+                .labelsHidden()
+                .frame(width: buttonSize, height: buttonSize)
+                .accessibilityLabel("Custom ink color")
+        }
+        .fixedSize()
+    }
+
+    private func swatches(_ inks: ArraySlice<InkSwatch>, ring: Color) -> some View {
+        ForEach(inks) { swatch in
             let isSelected = store.inkColor.isApproximately(swatch.uiColor)
             Button {
                 store.inkColor = swatch.uiColor
@@ -117,13 +225,14 @@ struct ToolStrip: View {
             } label: {
                 Circle()
                     .fill(swatch.color)
+                    .overlay { Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1) }
                     .frame(width: 26, height: 26)
                     .overlay {
                         Circle()
-                            .strokeBorder(Theme.inkText, lineWidth: isSelected ? 2.5 : 0)
+                            .strokeBorder(ring, lineWidth: isSelected ? 2.5 : 0)
                             .padding(-5)
                     }
-                    .frame(width: buttonSize * 0.85, height: buttonSize)
+                    .frame(width: buttonSize * 0.9, height: buttonSize)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -132,60 +241,16 @@ struct ToolStrip: View {
         }
     }
 
-    private var colorMenu: some View {
-        Menu {
-            ForEach(InkSwatch.palette) { swatch in
-                Button {
-                    store.inkColor = swatch.uiColor
-                    if store.toolKind == .eraser { store.toolKind = .pen }
-                } label: {
-                    Label(swatch.name, systemImage: store.inkColor.isApproximately(swatch.uiColor) ? "checkmark.circle.fill" : "circle.fill")
-                }
-                .tint(swatch.color)
-            }
-        } label: {
-            Circle()
-                .fill(Color(uiColor: store.inkColor))
-                .frame(width: 26, height: 26)
-                .frame(width: buttonSize, height: buttonSize)
-        }
-        .accessibilityLabel("Ink color")
-    }
-
-    private var widthMenu: some View {
-        Menu {
-            Slider(value: $store.widthFraction, in: 0...1) {
-                Text("Stroke width")
-            }
-            Picker("Width", selection: $store.widthFraction) {
-                Text("Fine").tag(0.1)
-                Text("Medium").tag(0.25)
-                Text("Bold").tag(0.6)
-            }
-        } label: {
-            Image(systemName: "lineweight")
-                .font(.title3)
-                .frame(width: buttonSize, height: buttonSize)
-        }
-        .accessibilityLabel("Stroke width")
-    }
-
-    private var widthSlider: some View {
-        HStack(spacing: 6) {
+    private var sizeRow: some View {
+        HStack(spacing: 8) {
             Circle().frame(width: 4, height: 4)
             Slider(value: $store.widthFraction, in: 0...1)
+                .tint(look.accent.color)
                 .accessibilityLabel("Stroke width")
                 .accessibilityValue("\(Int(store.widthFraction * 100)) percent")
             Circle().frame(width: 12, height: 12)
         }
-        .foregroundStyle(Theme.inkText)
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Theme.rule)
-            .frame(width: 1, height: buttonSize * 0.6)
-            .accessibilityHidden(true)
+        .frame(width: buttonSize * 5 + 16)
     }
 
     private var customColorBinding: Binding<Color> {
@@ -211,7 +276,8 @@ struct PageUndoButtons: View {
             button("Redo", "arrow.uturn.forward", enabled: store.canRedo) { store.redo() }
         }
         .padding(.horizontal, 4)
-        .background(.regularMaterial, in: .capsule)
+        .background(Theme.paper.opacity(0.85), in: .capsule)
+        .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: 0.7).allowsHitTesting(false) }
         .foregroundStyle(Theme.inkText)
     }
 
@@ -230,6 +296,7 @@ struct PageUndoButtons: View {
 
 struct PaperStylePicker: View {
     @Bindable var store: CanvasStore
+    @Environment(\.notebookLook) private var look
     @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 44
 
     var body: some View {
@@ -253,7 +320,7 @@ struct PaperStylePicker: View {
             Image(systemName: store.paperStyle.symbol)
                 .font(.title3)
                 .frame(width: buttonSize, height: buttonSize)
-                .foregroundStyle(Theme.inkText)
+                .foregroundStyle(look.toolInk.color)
         }
         .accessibilityLabel("Paper")
         .accessibilityValue("\(store.paperStyle.title), \(store.paperTint.title)")
@@ -290,6 +357,7 @@ struct PaperStylePicker: View {
 
 struct TracingToggle: View {
     @Bindable var store: CanvasStore
+    @Environment(\.notebookLook) private var look
     @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 44
 
     var body: some View {
@@ -299,7 +367,8 @@ struct TracingToggle: View {
             Image(systemName: store.isTracing ? "square.on.square.fill" : "square.on.square")
                 .font(.title3)
                 .frame(width: buttonSize, height: buttonSize)
-                .foregroundStyle(store.isTracing ? Color.accentColor : Theme.inkText)
+                .foregroundStyle(store.isTracing ? look.toolBar.color : look.toolInk.color)
+                .background(store.isTracing ? look.toolInk.color : .clear, in: .circle)
         }
         .buttonStyle(.plain)
         .disabled(store.referenceImage == nil)

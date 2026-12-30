@@ -38,6 +38,7 @@ enum LeftPageMode: String, CaseIterable, Identifiable {
 struct LeftPage: View {
     let model: AppModel
 
+    @Environment(\.notebookLook) private var look
     @State private var mode = LeftPageMode.reference
 
     var body: some View {
@@ -49,9 +50,9 @@ struct LeftPage: View {
                     } label: {
                         Image(systemName: option.symbol)
                             .font(.body)
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                            .foregroundStyle(mode == option ? Theme.onAccent : Theme.inkText)
-                            .background(mode == option ? Color.accentColor : .clear, in: .rect(cornerRadius: 10))
+                            .frame(maxWidth: .infinity, minHeight: 38)
+                            .foregroundStyle(mode == option ? look.onAccent.color : Theme.inkText)
+                            .background(mode == option ? look.accent.color : .clear, in: .capsule)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -60,7 +61,7 @@ struct LeftPage: View {
                 }
             }
             .padding(3)
-            .background(.regularMaterial, in: .rect(cornerRadius: 13))
+            .background(Theme.paperEdge.opacity(0.6), in: .capsule)
 
             Group {
                 switch mode {

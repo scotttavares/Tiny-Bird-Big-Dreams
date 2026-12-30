@@ -10,6 +10,28 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
     case weather
     case supply
     case trail
+    // 1.2. The raw values are saved in notebooks and synced: add new covers at the end, never rename.
+    case peaks
+    case compass
+    case swallow
+    case monogram
+    case tide
+    case sundown
+    case openRoad
+    case blocks
+    case butterfly
+    case toadstool
+    case trout
+    case fern
+
+    var look: NotebookLook {
+        switch self {
+        case .journal, .pines, .kraft, .olive, .weather, .supply, .trail: .classic
+        case .peaks, .compass, .swallow, .monogram: .heirloom
+        case .tide, .sundown, .openRoad, .blocks: .studio
+        case .butterfly, .toadstool, .trout, .fern: .naturalist
+        }
+    }
 
     var id: String { rawValue }
 
@@ -22,6 +44,18 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
         case .weather: "All Weather"
         case .supply: "Supply Co."
         case .trail: "Trailhead"
+        case .peaks: "Peaks"
+        case .compass: "Compass"
+        case .swallow: "Swallow"
+        case .monogram: "Monogram"
+        case .tide: "Tide"
+        case .sundown: "Sundown"
+        case .openRoad: "Open Road"
+        case .blocks: "Blocks"
+        case .butterfly: "Butterfly"
+        case .toadstool: "Toadstool"
+        case .trout: "Trout"
+        case .fern: "Fern"
         }
     }
 
@@ -35,6 +69,7 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
         case .weather: "Write in the rain"
         case .supply: "Tiny Bird Supply Co."
         case .trail: "Documenting your journey"
+        default: look.subtitle
         }
     }
 
@@ -55,6 +90,18 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
         case .weather: 0xA5C189
         case .supply: 0x6A7860
         case .trail: 0x373E2E
+        case .peaks: 0x1F3D30
+        case .compass: 0x1F2F4A
+        case .swallow: 0x5B1F26
+        case .monogram: 0x4A2F1E
+        case .tide: 0x1F4E66
+        case .sundown: 0xE0653A
+        case .openRoad: 0xEFC66B
+        case .blocks: 0xECE4D3
+        case .butterfly: 0xDCC79C
+        case .toadstool: 0xC9D0B4
+        case .trout: 0xBCCBCB
+        case .fern: 0xE0CFAE
         }
     }
 
@@ -67,6 +114,18 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
         case .weather: 0x2C3824
         case .supply: 0x1B2018
         case .trail: 0xC1802A
+        case .peaks: 0xE3C27A
+        case .compass: 0xE3C27A
+        case .swallow: 0xE3C27A
+        case .monogram: 0xE3C27A
+        case .tide: 0x1F4E66
+        case .sundown: 0xFFF6DC
+        case .openRoad: 0x4A2F14
+        case .blocks: 0x26334D
+        case .butterfly: 0x3A2C1C
+        case .toadstool: 0x3A2C1C
+        case .trout: 0x3A2C1C
+        case .fern: 0x3A2C1C
         }
     }
 
@@ -79,6 +138,18 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
         case .weather: 0x7D9866
         case .supply: 0x4D5945
         case .trail: 0x8A8252
+        case .peaks: 0xC9A052
+        case .compass: 0xC9A052
+        case .swallow: 0xC9A052
+        case .monogram: 0xC9A052
+        case .tide: 0x86B6B4
+        case .sundown: 0x6D2740
+        case .openRoad: 0x33432F
+        case .blocks: 0xD4573A
+        case .butterfly: 0x6B3527
+        case .toadstool: 0x6B3527
+        case .trout: 0x6B3527
+        case .fern: 0x6B3527
         }
     }
 
@@ -91,6 +162,18 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
         case .weather: 0xC98F2A
         case .supply: 0x2C4A33
         case .trail: 0xC1802A
+        case .peaks: 0x8E2F2A
+        case .compass: 0xB08A3C
+        case .swallow: 0xD8B25C
+        case .monogram: 0x7F2A22
+        case .tide: 0xF0B45A
+        case .sundown: 0x6D2740
+        case .openRoad: 0x33432F
+        case .blocks: 0xD4573A
+        case .butterfly: 0xB5562A
+        case .toadstool: 0xA93A28
+        case .trout: 0x4F7F78
+        case .fern: 0x4F6F3A
         }
     }
 
@@ -98,7 +181,7 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
     var isSpiralBound: Bool { self == .weather || self == .supply }
 
     /// Stapled pamphlets show staples through a scored fold; the cloth-bound journal doesn't.
-    var hasStapledSpine: Bool { !isSpiralBound && self != .journal }
+    var hasStapledSpine: Bool { look == .classic && !isSpiralBound && self != .journal }
 
     /// The title type: book serif, rounded and heavy, wide grotesque, stencil-like mono, or condensed.
     func titleFont(size: CGFloat) -> Font {
@@ -108,12 +191,18 @@ enum NotebookTheme: String, CaseIterable, Identifiable, Sendable {
         case .kraft: .system(size: size, weight: .heavy).width(.expanded)
         case .olive, .weather: .system(size: size, weight: .bold, design: .monospaced)
         case .supply: .system(size: size, weight: .bold).width(.condensed)
+        default: .system(size: size, weight: look == .naturalist ? .semibold : .medium, design: .serif)
         }
     }
 
+    /// The order new notebooks take their covers in, so neighbours on the shelf differ.
+    static let newCovers: [NotebookTheme] = [
+        .peaks, .tide, .butterfly, .compass, .sundown, .toadstool, .swallow, .openRoad, .trout, .monogram, .blocks, .fern,
+    ]
+
     /// A new notebook gets the next design in turn so the shelf stays varied.
     static func next(after count: Int) -> NotebookTheme {
-        allCases[count % allCases.count]
+        newCovers[count % newCovers.count]
     }
 }
 

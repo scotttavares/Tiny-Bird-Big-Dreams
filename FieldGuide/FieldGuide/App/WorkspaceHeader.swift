@@ -10,6 +10,9 @@ struct WorkspaceHeader: View {
     let model: AppModel
     let postureProvider: any PostureProvider
     let posture: Posture
+    let look: NotebookLook
+    /// The page has room for its own title, so the bar leaves it out.
+    let titleIsOnPage: Bool
     let onReturnToDraw: () -> Void
     let onCloseNotebook: () -> Void
     let onStage: (TentStage) -> Void
@@ -34,14 +37,14 @@ struct WorkspaceHeader: View {
                 tentBar
             case .closed:
                 closedBar
-            case .book, .laptop:
+            case .book:
+                bookBar
+            case .laptop:
                 openBar
             }
         }
-        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial, in: .rect(cornerRadius: 16))
-        .foregroundStyle(Theme.inkText)
+        .foregroundStyle(posture == .book ? look.barInk.color : Theme.inkText)
         .simultaneousGesture(closeSwipe)
         .sheet(isPresented: $isShowingGestures) {
             GestureGuide()
@@ -82,6 +85,42 @@ struct WorkspaceHeader: View {
 
     // MARK: Bars
 
+    /// Under the left page of the open book: a small bar as wide as its buttons.
+    private var bookBar: some View {
+        HStack(spacing: 0) {
+            libraryButton
+            pageTurnButton(offset: -1)
+            if titleIsOnPage {
+                if let page = model.currentPage, let number = model.pageNumber(of: page) {
+                    Text("\(number.index) of \(number.count)")
+                        .font(.subheadline.monospacedDigit())
+                        .lineLimit(1)
+                        .fixedSize()
+                        .accessibilityLabel("Page \(number.index) of \(number.count)")
+                }
+            } else {
+                titleBlock
+            }
+            pageTurnButton(offset: 1)
+            Button {
+                model.newPage()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.title3)
+                    .frame(width: buttonSize, height: buttonSize)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New page")
+            gesturesButton
+            moreMenu
+        }
+        .padding(.horizontal, look == .heirloom ? 0 : 6)
+        .frame(maxHeight: .infinity)
+        .lookBar(look, fill: look.bar)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var openBar: some View {
         HStack(spacing: 4) {
             libraryButton
@@ -98,7 +137,7 @@ struct WorkspaceHeader: View {
         HStack(spacing: 4) {
             libraryButton
             lastPagePeek
-            titleBlock
+            if !titleIsOnPage { titleBlock }
             Spacer(minLength: 4)
             referencePeek
             Button {
@@ -115,9 +154,9 @@ struct WorkspaceHeader: View {
             } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.onAccent)
+                    .foregroundStyle(look.onAccent.color)
                     .frame(width: buttonSize, height: buttonSize)
-                    .background(Color.accentColor, in: .rect(cornerRadius: 12))
+                    .background(look.accent.color, in: .circle)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("New page")
@@ -142,9 +181,10 @@ struct WorkspaceHeader: View {
                     .font(.headline)
                     .padding(.horizontal, 14)
                     .frame(minHeight: buttonSize)
-                    .foregroundStyle(Theme.onAccent)
+                    .foregroundStyle(look.onAccent.color)
             }
             .buttonStyle(.borderedProminent)
+            .tint(look.accent.color)
             .accessibilityHint("Leaves presentation mode so you can keep sketching.")
         }
     }
@@ -204,7 +244,7 @@ struct WorkspaceHeader: View {
     private var titleText: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(model.currentPage?.title ?? "Field Guide")
-                .font(.headline)
+                .font(.system(.headline, design: .serif))
                 .lineLimit(1)
             if let subtitle {
                 Text(subtitle)
@@ -327,7 +367,9 @@ struct WorkspaceHeader: View {
             Image(systemName: "ellipsis.circle")
                 .font(.title3)
                 .frame(width: buttonSize, height: buttonSize)
+                .contentShape(.rect)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("More")
     }
 }
@@ -337,14 +379,15 @@ struct PageThumbnail: View {
     let page: Page
 
     var body: some View {
-        ZStack {
-            Theme.paper
-            if let data = page.thumbnailData, let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
+        // The picture is an overlay, so filling the space never pushes the layout around it.
+        Theme.paper
+            .overlay {
+                if let data = page.thumbnailData, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
             }
-        }
         .clipShape(.rect(cornerRadius: 4))
         .overlay {
             RoundedRectangle(cornerRadius: 4)

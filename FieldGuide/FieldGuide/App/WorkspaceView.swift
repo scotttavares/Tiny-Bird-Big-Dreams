@@ -15,8 +15,10 @@ struct WorkspaceView: View {
     let postureProvider: any PostureProvider
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var headerHeight: CGFloat = 52
     @ScaledMetric(relativeTo: .body) private var toolHeight: CGFloat = 60
+    @ScaledMetric(relativeTo: .body) private var titleHeight: CGFloat = 54
 
     /// The posture currently on screen. Lags the provider while a stroke is in progress.
     @State private var shown: ShownPosture?
@@ -31,18 +33,24 @@ struct WorkspaceView: View {
     @State private var stage: TentStage?
     @AppStorage("hasSeenWelcomeTour") private var hasSeenTour = false
 
+    /// The open notebook's look, from its cover.
+    private var look: NotebookLook { model.currentNotebook?.theme.look ?? .classic }
+
     private func frames(for current: ShownPosture, size: CGSize) -> WorkspaceFrames {
         var frames = WorkspaceLayout.frames(
             posture: current.posture,
             size: size,
             hinge: current.hinge,
             headerHeight: headerHeight,
-            toolHeight: toolHeight
+            toolHeight: toolHeight,
+            title: look.titlePlacement,
+            titleHeight: titleHeight
         )
         if stage != nil, current.posture == .tent {
             // This half holds the canvas above the controls; the other half faces the audience.
             let top = size.height / 2 + 8
             frames.canvas = CGRect(x: 12, y: top, width: size.width - 24, height: max(size.height - top - 76, 0))
+            frames.page = WorkspaceLayout.pageRect(in: frames.canvas)
         }
         return frames
     }
@@ -53,16 +61,26 @@ struct WorkspaceView: View {
             let frames = frames(for: current, size: proxy.size)
 
             ZStack(alignment: .topLeading) {
+                DeskLayer(look: look, store: model.canvas, frames: frames, size: proxy.size, safeArea: proxy.safeAreaInsets,
+                          ribbon: model.currentNotebook?.theme.accent ?? .brown)
+
                 LeftPage(model: model)
                     .placed(in: frames.reference, visible: frames.showsReference)
 
                 HingeGutter(axis: current.posture == .laptop ? .horizontal : .vertical)
                     .placed(in: frames.gutter, visible: frames.showsGutter)
 
-                CanvasPane(model: model, reduceMotion: reduceMotion)
+                CanvasPane(model: model, reduceMotion: reduceMotion, floatsUndo: look.floatsUndo || !frames.showsTools,
+                           showsCorners: look != .naturalist)
                     .placed(in: frames.canvas, visible: true)
 
-                ToolStrip(store: model.canvas, style: current.posture == .closed ? .compact : .full) {
+                PageDecor(look: look, store: model.canvas, frames: frames, isBook: current.posture == .book)
+
+                PageTitle(model: model, look: look, onCloseNotebook: closeNotebook)
+                    .environment(\.colorScheme, titleScheme(isBook: current.posture == .book))
+                    .placed(in: frames.title, visible: frames.showsTitle)
+
+                ToolStrip(store: model.canvas, look: look) {
                     isShowingStickers = true
                 }
                 .placed(in: frames.tools, visible: frames.showsTools)
@@ -71,6 +89,8 @@ struct WorkspaceView: View {
                     model: model,
                     postureProvider: postureProvider,
                     posture: current.posture,
+                    look: look,
+                    titleIsOnPage: frames.showsTitle,
                     onReturnToDraw: returnToDraw,
                     onCloseNotebook: closeNotebook,
                     onStage: { stage = $0 }
@@ -111,7 +131,8 @@ struct WorkspaceView: View {
                 if posture != old { isClosed = false }
             }
         }
-        .background(Theme.chrome.ignoresSafeArea())
+        .background(DeskSurface(look: look).ignoresSafeArea())
+        .environment(\.notebookLook, look)
         .sheet(isPresented: $isShowingStickers) {
             StickerPicker(model: model)
         }
@@ -137,6 +158,12 @@ struct WorkspaceView: View {
         guard let shown else { return false }
         return WelcomeTour.isDue(hasSeen: hasSeenTour, coverShowing: isClosed || (shown.posture == .closed && !coverOpen),
                                  isDemo: ProcessInfo.processInfo.arguments.contains("-FGSeedDemo"))
+    }
+
+    /// A caption is on the page's own paper, and so is a title above it when folded; in the open
+    /// book the title is on the left sheet, which follows the device.
+    private func titleScheme(isBook: Bool) -> ColorScheme {
+        isBook && look.titlePlacement == .above ? colorScheme : PagePaper.colorScheme(for: model.canvas.paperTint, device: colorScheme)
     }
 
     // MARK: Closing
@@ -191,6 +218,9 @@ struct WorkspaceView: View {
 struct CanvasPane: View {
     let model: AppModel
     let reduceMotion: Bool
+    /// Undo sits on the page when the tools don't have it, or aren't showing.
+    var floatsUndo = true
+    var showsCorners = true
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var fade: Double = 1
@@ -206,8 +236,7 @@ struct CanvasPane: View {
             let page = Self.pageRect(in: proxy.size)
             ZStack(alignment: .topLeading) {
                 CanvasView(store: model.canvas)
-                    .background(Theme.chrome)
-                    .clipShape(.rect(cornerRadius: 6))
+                    .clipShape(.rect(cornerRadius: 5))
                     .opacity(fade)
 
                 pageLayer(size: page.size)
@@ -261,7 +290,7 @@ struct CanvasPane: View {
         let canTurn = !reduceMotion && !model.canvas.isReadOnly && !isArranging
         let grip = max(44, size.width * 0.15)
         ZStack(alignment: .topLeading) {
-            if canTurn && turn == nil {
+            if canTurn && showsCorners && turn == nil {
                 dogEar(pointsRight: true, size: size, visible: model.nextPage != nil)
                 dogEar(pointsRight: false, size: size, visible: model.previousPage != nil)
             }
@@ -272,7 +301,7 @@ struct CanvasPane: View {
                 edgeGrip(offset: 1, width: grip, size: size)
                 edgeGrip(offset: -1, width: grip, size: size)
             }
-            if !isArranging && !model.canvas.isReadOnly {
+            if floatsUndo && !isArranging && !model.canvas.isReadOnly {
                 PageUndoButtons(store: model.canvas)
                     .padding(8)
                     .frame(width: size.width, height: size.height, alignment: .topTrailing)
@@ -425,10 +454,7 @@ struct CanvasPane: View {
 enum WorkspaceCanvasGeometry {
     /// A whole page fitted and centred in `size`.
     static func pageRect(in size: CGSize) -> CGRect {
-        let page = PageGeometry.size
-        let scale = min(size.width / page.width, size.height / page.height)
-        let fitted = CGSize(width: page.width * scale, height: page.height * scale)
-        return CGRect(x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2, width: fitted.width, height: fitted.height)
+        WorkspaceLayout.pageRect(in: CGRect(origin: .zero, size: size))
     }
 }
 
@@ -452,43 +478,23 @@ private struct DogEar: Shape {
     }
 }
 
-/// The fold between the two pages: a soft valley shadow with a stitched spine.
+/// The fold between the two pages: a soft valley shadow.
 struct HingeGutter: View {
     let axis: Axis
 
     var body: some View {
-        let isVertical = axis == .vertical
-        ZStack {
-            LinearGradient(
-                stops: [
-                    .init(color: Theme.paperEdge.opacity(0.0), location: 0),
-                    .init(color: Color.black.opacity(0.18), location: 0.5),
-                    .init(color: Theme.paperEdge.opacity(0.0), location: 1),
-                ],
-                startPoint: isVertical ? .leading : .top,
-                endPoint: isVertical ? .trailing : .bottom
-            )
-            StitchLine(isVertical: isVertical)
-                .stroke(Theme.rule, style: StrokeStyle(lineWidth: 1, dash: [6, 6]))
+        LinearGradient(
+            colors: [.black.opacity(0.1), .black.opacity(0.26), .black.opacity(0.1)],
+            startPoint: axis == .vertical ? .leading : .top,
+            endPoint: axis == .vertical ? .trailing : .bottom
+        )
+        .mask {
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
+                                   .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+                           startPoint: axis == .vertical ? .top : .leading, endPoint: axis == .vertical ? .bottom : .trailing)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-private struct StitchLine: Shape {
-    let isVertical: Bool
-
-    nonisolated func path(in rect: CGRect) -> Path {
-        var path = Path()
-        if isVertical {
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY + 16))
-            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - 16))
-        } else {
-            path.move(to: CGPoint(x: rect.minX + 16, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX - 16, y: rect.midY))
-        }
-        return path
     }
 }
 

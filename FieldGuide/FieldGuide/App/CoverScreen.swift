@@ -8,8 +8,8 @@ struct CoverScreen: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var swing: Double = 0
-    @State private var isShowingLibrary = false
-    @State private var isChoosingCover = false
+    @State private var isShowingLibrary = ProcessInfo.processInfo.arguments.contains("-FGShowShelf")
+    @State private var isChoosingCover = ProcessInfo.processInfo.arguments.contains("-FGShowCovers")
 
     var body: some View {
         let notebook = model.currentNotebook
@@ -17,7 +17,6 @@ struct CoverScreen: View {
             if let page = model.currentPage {
                 // The page you were on, peeking out from under the cover.
                 PageThumbnail(page: page)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.vertical, 10)
                     .shadow(color: .black.opacity(0.2), radius: 3)
             }
@@ -25,47 +24,25 @@ struct CoverScreen: View {
                 title: notebook?.title ?? "Field Notes",
                 theme: notebook?.theme ?? .journal,
                 seed: notebook?.id.uuidString ?? "cover",
-                number: model.notebookNumber
+                number: model.notebookNumber,
+                bottomInset: Self.controlsHeight
             )
-            .clipShape(.rect(cornerRadius: 18))
-            .padding(.trailing, 16)
-            .overlay(alignment: .topTrailing) {
-                Text("Tap to open")
-                    .font(.caption2.weight(.semibold))
-                    .textCase(.uppercase)
-                    .tracking(1.2)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(.black.opacity(0.3), in: .capsule)
-                    .padding(.top, notebook?.theme.isSpiralBound == true ? 56 : 14)
-                    .padding(.trailing, 30)
-                    .accessibilityHidden(true)
-            }
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8, bottomTrailingRadius: 24, topTrailingRadius: 24))
+            .shadow(color: .black.opacity(0.3), radius: 8, x: 3, y: 4)
+            .padding(.trailing, 14)
 
-            HStack(spacing: 10) {
-                Button {
-                    model.newPage()
-                    open()
-                } label: {
-                    Label("New page", systemImage: "plus")
-                }
-                Button {
-                    isShowingLibrary = true
-                } label: {
-                    Label("Notebooks", systemImage: "books.vertical")
-                }
-                if notebook != nil {
-                    Button {
-                        isChoosingCover = true
-                    } label: {
-                        Label("Change Cover", systemImage: "paintpalette")
-                            .labelStyle(.iconOnly)
-                    }
-                }
+            VStack(spacing: 14) {
+                Text("Tap to open")
+                    .font(.system(.footnote, design: .serif).italic())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 5)
+                    .background(.black.opacity(0.42), in: .capsule)
+                    .accessibilityHidden(true)
+                controls(hasNotebook: notebook != nil)
             }
-            .buttonStyle(CoverButtonStyle())
-            .padding(.bottom, 22)
+            .padding(.trailing, 14)
+            .padding(.bottom, 20)
         }
         .rotation3DEffect(.degrees(swing), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.6)
         .opacity(1 - abs(swing) / 140)
@@ -88,7 +65,7 @@ struct CoverScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Open notebook") { open() }
         .sheet(isPresented: $isShowingLibrary) {
-            LibraryView(model: model)
+            LibraryView(model: model, startsOnShelf: true)
         }
         .sheet(isPresented: $isChoosingCover) {
             if let notebook = model.currentNotebook {
@@ -96,6 +73,26 @@ struct CoverScreen: View {
             }
         }
         .sensoryFeedback(.impact(flexibility: .soft), trigger: swing == -100)
+    }
+
+    /// The strip at the bottom of the cover the buttons cover, which the artwork keeps clear.
+    private static let controlsHeight: CGFloat = 108
+
+    private func controls(hasNotebook: Bool) -> some View {
+        HStack(spacing: 10) {
+            Button("New page", systemImage: "plus") {
+                model.newPage()
+                open()
+            }
+            Button("Notebooks", systemImage: "books.vertical") { isShowingLibrary = true }
+            if hasNotebook {
+                Button("Change Cover", systemImage: "paintpalette") { isChoosingCover = true }
+                    .labelStyle(.iconOnly)
+            }
+        }
+        .buttonStyle(CoverButtonStyle())
+        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func open() {
@@ -118,8 +115,9 @@ private struct CoverButtonStyle: ButtonStyle {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.black.opacity(configuration.isPressed ? 0.6 : 0.42), in: .capsule)
-            .background(.ultraThinMaterial, in: .capsule)
+            .frame(minHeight: 44)
+            .background(.black.opacity(configuration.isPressed ? 0.75 : 0.55), in: .capsule)
+            .overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.7) }
+            .contentShape(.capsule)
     }
 }

@@ -66,7 +66,7 @@ struct WelcomeTour: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
 
-            Text("Find every gesture under the info button in the top bar.")
+            Text("Find every gesture under the info button beside the menu.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

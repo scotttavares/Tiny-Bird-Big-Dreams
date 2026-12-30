@@ -117,7 +117,14 @@ final class CanvasStore {
     /// Zoom relative to "whole page fits", and the visible centre as a fraction of the page.
     /// Kept here so a new frame (posture change) can restore the same view of the page.
     /// Not observed: they change every scroll frame and only the canvas view reads them.
-    @ObservationIgnored var zoomFactor: CGFloat = 1
+    @ObservationIgnored var zoomFactor: CGFloat = 1 {
+        didSet {
+            let zoomed = zoomFactor > 1.02
+            if zoomed != isZoomed { isZoomed = zoomed }
+        }
+    }
+    /// Zoomed in past the whole page. Observed, and only changes when crossing over.
+    private(set) var isZoomed = false
     @ObservationIgnored var normalizedCenter = CGPoint(x: 0.5, y: 0.5)
 
     let undoManager = UndoManager()

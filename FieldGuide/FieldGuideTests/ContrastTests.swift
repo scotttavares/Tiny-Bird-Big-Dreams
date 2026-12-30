@@ -44,6 +44,17 @@ struct ContrastTests {
         }
     }
 
+    @Test(arguments: NotebookLook.allCases)
+    func looksInBothAppearances(look: NotebookLook) throws {
+        for traits in [Self.light, Self.dark] {
+            func shade(_ shade: NotebookLook.Shade) -> UIColor { shade.uiColor.resolvedColor(with: traits) }
+            #expect(Self.contrast(shade(look.barInk), shade(look.bar)) >= 4.5)
+            #expect(Self.contrast(shade(look.toolInk), shade(look.toolBar)) >= 4.5)
+            #expect(Self.contrast(shade(look.onAccent), shade(look.accent)) >= 4.5)
+            #expect(Self.contrast(try named("InkTextColor", traits), shade(look.desk)) >= 4.5)
+        }
+    }
+
     @Test func onAccentInBothAppearances() throws {
         for traits in [Self.light, Self.dark] {
             #expect(Self.contrast(try named("OnAccentColor", traits), try named("AccentColor", traits)) >= 4.5)

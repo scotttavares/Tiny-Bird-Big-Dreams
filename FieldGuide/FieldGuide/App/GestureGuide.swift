@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Every gesture in the app, opened from the info button in the top bar.
+/// Every gesture in the app, opened from the info button in the notebook bar.
 struct GestureGuide: View {
     private struct Gesture: Identifiable {
         let symbol: String
@@ -36,7 +36,7 @@ struct GestureGuide: View {
             Gesture(symbol: "book", title: "Drag the page edge", detail: "Turn the page. Where you hold it changes how it curls."),
             Gesture(symbol: "hand.tap", title: "Tap the page edge", detail: "Turn the page."),
             Gesture(symbol: "arrow.left.arrow.right", title: "Three-finger swipe", detail: "Turn the page from anywhere, even zoomed in."),
-            Gesture(symbol: "chevron.down", title: "Swipe down on the top bar", detail: "Close the notebook and go back to its cover."),
+            Gesture(symbol: "chevron.down", title: "Swipe down on the page title", detail: "Close the notebook and go back to its cover."),
         ]),
         Group(title: "Unfolded", gestures: [
             Gesture(symbol: "photo", title: "Hold and drag the left-page photo", detail: "Drop it on the right page to stick down a copy."),

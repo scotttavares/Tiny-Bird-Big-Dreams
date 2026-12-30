@@ -4,8 +4,8 @@ import SwiftUI
 /// book that has been carried around (rubbed edges, staples, scuffs, a crease).
 /// The wear is seeded by the notebook and its design, so it never moves, and no two covers wear alike.
 ///
-/// Artwork is laid out on a 240 × 420 board and scaled to fill whatever shape it's shown in,
-/// so the same cover works on the outer screen and as a small thumbnail.
+/// Covers are laid out for the shape they're shown in, so nothing is cropped: the board fills the
+/// space and the artwork stays whole, on the outer screen and as a small thumbnail.
 struct NotebookCoverArt: View {
     let title: String
     let theme: NotebookTheme
@@ -13,37 +13,65 @@ struct NotebookCoverArt: View {
     let seed: String
     /// "№ 2" on the designs that carry a number.
     var number: Int = 1
+    /// Space at the bottom to keep clear of artwork, for buttons shown over the cover.
+    var bottomInset: CGFloat = 0
 
-    static let designSize = CGSize(width: 240, height: 420)
+    /// The shape of a cover on a shelf.
+    static let shelfAspect: CGFloat = 2.0 / 3.0
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
-            let design = Self.designSize
-            let scale = max(size.width / design.width, size.height / design.height)
-            context.translateBy(x: (size.width - design.width * scale) / 2, y: (size.height - design.height * scale) / 2)
-            context.scaleBy(x: scale, y: scale)
-            var art = CoverPainter(context: context, theme: theme, title: title, number: number, random: SeededRandom(string: seed + theme.rawValue))
-            art.paint()
+            guard size.width > 1, size.height > 1 else { return }
+            if theme.look == .classic {
+                var art = CoverPainter(context: context, size: size, bottomInset: bottomInset, theme: theme, title: title,
+                                       number: number, random: SeededRandom(string: seed + theme.rawValue))
+                art.paint()
+            } else {
+                LookCoverPainter(context: context, size: size, bottomInset: bottomInset, theme: theme, title: title).paint()
+            }
         }
         .accessibilityElement()
         .accessibilityLabel("\(title) cover, \(theme.name) design")
     }
 }
 
-/// Draws one cover into a `GraphicsContext` in design coordinates.
-private struct CoverPainter {
+/// Draws one classic cover. The artwork sits on a 240 × 420 area in the middle of a board that
+/// reaches the edges, whatever its shape.
+struct CoverPainter {
+    /// Artwork coordinates: 240 × 420, centred.
     let context: GraphicsContext
+    /// Board coordinates: from the corner of the cover to `width` × `height`.
+    let edge: GraphicsContext
     let theme: NotebookTheme
     let title: String
     let number: Int
     var random: SeededRandom
 
-    private let width: CGFloat = 240
-    private let height: CGFloat = 420
+    private let width: CGFloat
+    private let height: CGFloat
     private var board: CGRect { CGRect(x: 0, y: 0, width: width, height: height) }
 
+    init(context: GraphicsContext, size: CGSize, bottomInset: CGFloat, theme: NotebookTheme, title: String, number: Int, random: SeededRandom) {
+        let art = CGSize(width: 240, height: 420)
+        let clear = max(size.height - bottomInset, size.height / 2)
+        let scale = min(size.width / art.width, clear / art.height)
+        var edge = context
+        edge.scaleBy(x: scale, y: scale)
+        width = size.width / scale
+        height = size.height / scale
+        // Rings are bound to the top edge, so spiral designs hang from it.
+        var middle = edge
+        middle.translateBy(x: (width - art.width) / 2, y: theme.isSpiralBound ? 0 : (clear / scale - art.height) / 2)
+        self.context = middle
+        self.edge = edge
+        self.theme = theme
+        self.title = title
+        self.number = number
+        self.random = random
+    }
+
     mutating func paint() {
-        context.fill(Path(board), with: .color(theme.board))
+        edge.fill(Path(board), with: .color(theme.board))
         switch theme {
         case .journal: paintJournal()
         case .pines: paintPines()
@@ -52,6 +80,7 @@ private struct CoverPainter {
         case .weather: paintWeather()
         case .supply: paintSupply()
         case .trail: paintTrail()
+        default: break
         }
         paintWear()
     }
@@ -60,12 +89,12 @@ private struct CoverPainter {
 
     private mutating func paintJournal() {
         // A cloth spine wrapped round the boards, and the elastic closure band.
-        context.fill(Path(CGRect(x: 0, y: 0, width: 30, height: height)), with: .color(theme.line))
+        edge.fill(Path(CGRect(x: 0, y: 0, width: 30, height: height)), with: .color(theme.line))
         var seam = Path(); seam.move(to: CGPoint(x: 30, y: 0)); seam.addLine(to: CGPoint(x: 30, y: height))
-        context.stroke(seam, with: .color(.black.opacity(0.18)), lineWidth: 1)
-        context.fill(Path(CGRect(x: 204, y: 0, width: 11, height: height)), with: .color(theme.accent))
-        var sheen = Path(); sheen.move(to: CGPoint(x: 206.5, y: 0)); sheen.addLine(to: CGPoint(x: 206.5, y: height))
-        context.stroke(sheen, with: .color(.white.opacity(0.12)), lineWidth: 1)
+        edge.stroke(seam, with: .color(.black.opacity(0.18)), lineWidth: 1)
+        edge.fill(Path(CGRect(x: width - 36, y: 0, width: 11, height: height)), with: .color(theme.accent))
+        var sheen = Path(); sheen.move(to: CGPoint(x: width - 33.5, y: 0)); sheen.addLine(to: CGPoint(x: width - 33.5, y: height))
+        edge.stroke(sheen, with: .color(.white.opacity(0.12)), lineWidth: 1)
 
         let titleBottom = drawTitle(centerY: 92, maxWidth: 150, maxSize: 32, color: theme.coverInk)
         drawSubtitle(theme.subtitle.uppercased(), centerY: titleBottom + 20, size: 9, maxWidth: 150, color: theme.coverInk.opacity(0.85))
@@ -93,18 +122,18 @@ private struct CoverPainter {
         // Topographic contours around a few hills.
         let lineShading = GraphicsContext.Shading.color(theme.line.opacity(0.75))
         for _ in 0..<3 {
-            let center = CGPoint(x: random.range(20, 220), y: random.range(40, 380))
+            let center = CGPoint(x: random.range(20, width - 20), y: random.range(40, height - 40))
             let phase = random.range(0, 6.28)
             for ring in 1...7 {
                 let radius = CGFloat(ring) * random.range(12, 16)
-                context.stroke(blob(center: center, radius: radius, phase: phase), with: lineShading, lineWidth: 0.9)
+                edge.stroke(blob(center: center, radius: radius, phase: phase), with: lineShading, lineWidth: 0.9)
             }
         }
         // Fold lines from being opened out like a map.
         var fold = Path()
-        fold.move(to: CGPoint(x: 120, y: 0)); fold.addLine(to: CGPoint(x: 120, y: height))
+        fold.move(to: CGPoint(x: width / 2, y: 0)); fold.addLine(to: CGPoint(x: width / 2, y: height))
         fold.move(to: CGPoint(x: 0, y: height / 2)); fold.addLine(to: CGPoint(x: width, y: height / 2))
-        context.stroke(fold, with: .color(.white.opacity(0.14)), style: StrokeStyle(lineWidth: 1.2, dash: [7, 3, 2, 4]))
+        edge.stroke(fold, with: .color(.white.opacity(0.14)), style: StrokeStyle(lineWidth: 1.2, dash: [7, 3, 2, 4]))
 
         drawText("№ \(number)", at: CGPoint(x: 120, y: 66), font: .system(size: 13, weight: .bold, design: .rounded), color: Color(hex: 0xF3EAD8))
         drawTitle(centerY: 128, maxWidth: 200, maxSize: 52, color: theme.coverInk)
@@ -115,13 +144,13 @@ private struct CoverPainter {
     }
 
     private mutating func paintKraft() {
-        context.stroke(Path(board.insetBy(dx: 5, dy: 5)), with: .color(theme.line.opacity(0.35)), lineWidth: 10)
+        edge.stroke(Path(board.insetBy(dx: 5, dy: 5)), with: .color(theme.line.opacity(0.35)), lineWidth: 10)
         let titleBottom = drawTitle(centerY: 120, maxWidth: 190, maxSize: 44, color: theme.coverInk)
         drawSubtitle(theme.subtitle.uppercased(), centerY: titleBottom + 24, size: 9.5, maxWidth: 180, color: theme.coverInk)
     }
 
     private mutating func paintOlive() {
-        context.stroke(Path(roundedRect: board.insetBy(dx: 6, dy: 6), cornerRadius: 10), with: .color(.white.opacity(0.35)), lineWidth: 3)
+        edge.stroke(Path(roundedRect: board.insetBy(dx: 6, dy: 6), cornerRadius: 10), with: .color(.white.opacity(0.35)), lineWidth: 3)
         let titleBottom = drawTitle(centerY: 132, maxWidth: 190, maxSize: 44, color: theme.coverInk)
         drawSubtitle("FIELD SKETCH BOOK · ISSUE NO. \(number)", centerY: titleBottom + 24, size: 9, maxWidth: 190, color: theme.coverInk.opacity(0.9))
         drawSubtitle("Durable materials · Made by hand", centerY: titleBottom + 40, size: 9, maxWidth: 190, color: theme.coverInk.opacity(0.9))
@@ -199,10 +228,11 @@ private struct CoverPainter {
     }
 
     private func paintRings() {
-        for i in 0..<15 {
-            let x = 14 + CGFloat(i) * 14.5
-            context.fill(Path(roundedRect: CGRect(x: x, y: 2, width: 5, height: 22), cornerRadius: 2.5), with: .color(Color(hex: 0x2A2A2A)))
-            context.fill(Path(ellipseIn: CGRect(x: x - 0.1, y: 25.4, width: 5.2, height: 5.2)), with: .color(.black.opacity(0.75)))
+        let count = Int((width - 28) / 14.5)
+        for i in 0...max(count, 1) {
+            let x = (width - CGFloat(count) * 14.5 - 5) / 2 + CGFloat(i) * 14.5
+            edge.fill(Path(roundedRect: CGRect(x: x, y: 2, width: 5, height: 22), cornerRadius: 2.5), with: .color(Color(hex: 0x2A2A2A)))
+            edge.fill(Path(ellipseIn: CGRect(x: x - 0.1, y: 25.4, width: 5.2, height: 5.2)), with: .color(.black.opacity(0.75)))
         }
     }
 
@@ -216,35 +246,35 @@ private struct CoverPainter {
             let dot = CGRect(x: random.range(0, Double(width)), y: random.range(0, Double(height)), width: 0.9, height: 0.9)
             if i % 2 == 0 { darkGrain.addEllipse(in: dot) } else { lightGrain.addEllipse(in: dot) }
         }
-        context.fill(darkGrain, with: .color(.black.opacity(0.12)))
-        context.fill(lightGrain, with: .color(.white.opacity(0.08)))
+        edge.fill(darkGrain, with: .color(.black.opacity(0.12)))
+        edge.fill(lightGrain, with: .color(.white.opacity(0.08)))
 
         if theme.hasStapledSpine {
             // A scored spine with three staples through the fold.
             var score = Path(); score.move(to: CGPoint(x: 11.5, y: 0)); score.addLine(to: CGPoint(x: 11.5, y: height))
-            context.stroke(score, with: .color(.black.opacity(0.28)), lineWidth: 1.4)
-            context.fill(Path(CGRect(x: 0, y: 0, width: 11, height: height)), with: .color(.black.opacity(0.08)))
+            edge.stroke(score, with: .color(.black.opacity(0.28)), lineWidth: 1.4)
+            edge.fill(Path(CGRect(x: 0, y: 0, width: 11, height: height)), with: .color(.black.opacity(0.08)))
             for y in [height * 0.2, height * 0.5, height * 0.8] {
                 let staple = Path(roundedRect: CGRect(x: 3.5, y: y + random.range(-3, 3), width: 3, height: 26), cornerRadius: 1)
-                context.fill(staple, with: .linearGradient(Gradient(colors: [Color(hex: 0x6B6F73), Color(hex: 0xE4E7EA), Color(hex: 0x7D8185)]),
+                edge.fill(staple, with: .linearGradient(Gradient(colors: [Color(hex: 0x6B6F73), Color(hex: 0xE4E7EA), Color(hex: 0x7D8185)]),
                                                           startPoint: CGPoint(x: 3.5, y: y), endPoint: CGPoint(x: 6.5, y: y)))
             }
         }
         // Rubbed edges and corners.
-        context.stroke(Path(roundedRect: board.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 6), with: .color(light.opacity(0.18)), lineWidth: 3)
+        edge.stroke(Path(roundedRect: board.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 6), with: .color(light.opacity(0.18)), lineWidth: 3)
         for corner in [CGPoint(x: 0, y: 0), CGPoint(x: width, y: 0), CGPoint(x: 0, y: height), CGPoint(x: width, y: height)] {
             let r = random.range(10, 20)
-            context.fill(Path(ellipseIn: CGRect(x: corner.x - r, y: corner.y - r, width: 2 * r, height: 2 * r)), with: .color(light.opacity(0.16)))
+            edge.fill(Path(ellipseIn: CGRect(x: corner.x - r, y: corner.y - r, width: 2 * r, height: 2 * r)), with: .color(light.opacity(0.16)))
         }
         // Scuffs.
         var scuffs = Path()
         for _ in 0..<Int(random.range(8, 18)) {
-            let start = CGPoint(x: random.range(10, 230), y: random.range(10, 410))
+            let start = CGPoint(x: random.range(10, width - 10), y: random.range(10, height - 10))
             let angle = random.range(-0.6, 0.6) + (random.unit() < 0.5 ? 0 : .pi / 2), length = random.range(4, 20)
             scuffs.move(to: start)
             scuffs.addLine(to: CGPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length))
         }
-        context.stroke(scuffs, with: .color(light.opacity(0.22)), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
+        edge.stroke(scuffs, with: .color(light.opacity(0.22)), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
         // Now and then, a corner that was once folded over: a short crease across it.
         if random.unit() < 0.25 {
             let top = random.unit() < 0.5
@@ -254,15 +284,15 @@ private struct CoverPainter {
             let end = CGPoint(x: corner.x, y: corner.y + (top ? 1 : -1) * reach * random.range(0.8, 1.2))
             var crease = Path(); crease.move(to: start)
             crease.addQuadCurve(to: end, control: CGPoint(x: (start.x + end.x) / 2 - 3, y: (start.y + end.y) / 2 + (top ? -3 : 3)))
-            context.stroke(crease, with: .color(.black.opacity(0.16)), lineWidth: 0.9)
-            context.stroke(crease.offsetBy(dx: 0.7, dy: 0.7), with: .color(light.opacity(0.22)), lineWidth: 0.7)
+            edge.stroke(crease, with: .color(.black.opacity(0.16)), lineWidth: 0.9)
+            edge.stroke(crease.offsetBy(dx: 0.7, dy: 0.7), with: .color(light.opacity(0.22)), lineWidth: 0.7)
         }
         // Light falling across the board, darker at the edges.
-        context.fill(Path(board), with: .linearGradient(Gradient(stops: [
+        edge.fill(Path(board), with: .linearGradient(Gradient(stops: [
             .init(color: .white.opacity(0.14), location: 0), .init(color: .clear, location: 0.45), .init(color: .black.opacity(0.16), location: 1),
         ]), startPoint: .zero, endPoint: CGPoint(x: width, y: height)))
-        context.fill(Path(board), with: .radialGradient(Gradient(colors: [.clear, .black.opacity(0.3)]),
-                                                         center: CGPoint(x: width / 2, y: height * 0.45), startRadius: 120, endRadius: 300))
+        edge.fill(Path(board), with: .radialGradient(Gradient(colors: [.clear, .black.opacity(0.3)]),
+                                                         center: CGPoint(x: width / 2, y: height * 0.45), startRadius: width / 2, endRadius: height * 0.75))
     }
 
     // MARK: Pieces
