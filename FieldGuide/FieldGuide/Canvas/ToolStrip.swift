@@ -11,7 +11,9 @@ struct ToolStrip: View {
 
     @State private var customColor: Color = .black
     @State private var openPanel: Panel?
-    @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var scaledButton: CGFloat = 44
+    /// Grows with the text size, up to what still fits half of the open phone.
+    private var buttonSize: CGFloat { min(scaledButton, 60) }
 
     private enum Panel: Equatable {
         case tools
@@ -27,7 +29,9 @@ struct ToolStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 strip(swatchCount: 0)
             }
+            // Raised pens may stick out of the top, but nothing slides sideways onto the fold.
             .scrollClipDisabled()
+            .clipShape(Rectangle().scale(x: 1, y: 3))
         }
         .frame(maxWidth: .infinity)
         .sensoryFeedback(.selection, trigger: store.toolKind)
@@ -69,8 +73,8 @@ struct ToolStrip: View {
 
     private var undoButtons: some View {
         HStack(spacing: 0) {
-            barButton("Undo", "arrow.uturn.backward", enabled: store.canUndo) { store.undo() }
-            barButton("Redo", "arrow.uturn.forward", enabled: store.canRedo) { store.redo() }
+            barButton("Undo", "arrow.uturn.backward", enabled: store.canUndo && !store.isArranging) { store.undo() }
+            barButton("Redo", "arrow.uturn.forward", enabled: store.canRedo && !store.isArranging) { store.redo() }
         }
     }
 
@@ -78,7 +82,7 @@ struct ToolStrip: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.body.weight(.medium))
-                .frame(width: buttonSize * 0.9, height: buttonSize)
+                .frame(width: buttonSize, height: buttonSize)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -97,6 +101,7 @@ struct ToolStrip: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in openPanel = .tools })
         .popover(isPresented: isOpen(.tools)) { toolsPanel }
         .accessibilityLabel("Tool")
         .accessibilityValue(store.toolKind.title)
@@ -177,9 +182,9 @@ struct ToolStrip: View {
                             Text(kind.title)
                                 .font(.caption2)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                                .minimumScaleFactor(0.5)
                         }
-                        .frame(width: buttonSize * 1.15, height: buttonSize * 1.25)
+                        .frame(width: buttonSize * 1.08, height: buttonSize * 1.25)
                         .foregroundStyle(isSelected ? look.onAccent.color : Theme.inkText)
                         .background(isSelected ? look.accent.color : .clear, in: .rect(cornerRadius: 12))
                         .contentShape(.rect)
@@ -195,13 +200,17 @@ struct ToolStrip: View {
     }
 
     private func panel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let stack = VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.system(.headline, design: .serif))
             content()
         }
-        .foregroundStyle(Theme.inkText)
         .padding(16)
+        return ViewThatFits(in: .vertical) {
+            stack
+            ScrollView { stack }
+        }
+        .foregroundStyle(Theme.inkText)
         .presentationCompactAdaptation(.popover)
     }
 
@@ -232,7 +241,7 @@ struct ToolStrip: View {
                             .strokeBorder(ring, lineWidth: isSelected ? 2.5 : 0)
                             .padding(-5)
                     }
-                    .frame(width: buttonSize * 0.9, height: buttonSize)
+                    .frame(width: buttonSize, height: buttonSize)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -272,8 +281,8 @@ struct PageUndoButtons: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            button("Undo", "arrow.uturn.backward", enabled: store.canUndo) { store.undo() }
-            button("Redo", "arrow.uturn.forward", enabled: store.canRedo) { store.redo() }
+            button("Undo", "arrow.uturn.backward", enabled: store.canUndo && !store.isArranging) { store.undo() }
+            button("Redo", "arrow.uturn.forward", enabled: store.canRedo && !store.isArranging) { store.redo() }
         }
         .padding(.horizontal, 4)
         .background(Theme.paper.opacity(0.85), in: .capsule)

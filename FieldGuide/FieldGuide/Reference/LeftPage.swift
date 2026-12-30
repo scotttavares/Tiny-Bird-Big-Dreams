@@ -50,7 +50,7 @@ struct LeftPage: View {
                     } label: {
                         Image(systemName: option.symbol)
                             .font(.body)
-                            .frame(maxWidth: .infinity, minHeight: 38)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .foregroundStyle(mode == option ? look.onAccent.color : Theme.inkText)
                             .background(mode == option ? look.accent.color : .clear, in: .capsule)
                             .contentShape(.rect)

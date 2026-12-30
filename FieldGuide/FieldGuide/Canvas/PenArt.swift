@@ -70,7 +70,7 @@ struct StrokePreview: View {
             SquiggleLine()
                 .stroke(color, style: StrokeStyle(lineWidth: 1.5 + 4.5 * width, lineCap: .round,
                                                   dash: kind == .eraser ? [1, 5 + 4.5 * width] : []))
-                .frame(width: 40, height: 16)
+                .frame(width: 28, height: 16)
         }
     }
 }

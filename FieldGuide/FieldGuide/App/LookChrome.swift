@@ -174,17 +174,16 @@ private struct PlateFrame: View {
 struct PageTitle: View {
     let model: AppModel
     let look: NotebookLook
+    /// The appearance of the paper it's printed on.
+    let paperScheme: ColorScheme
     let onCloseNotebook: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
     @State private var infoPage: Page?
 
     var body: some View {
         // The title sits on the left sheet or on the page itself; only the page's paper can be tinted.
         let isCaption = look.titlePlacement == .below
-        Button {
-            infoPage = model.currentPage
-        } label: {
+        ZStack {
             VStack(alignment: isCaption ? .center : .leading, spacing: 1) {
                 Text(model.currentPage?.title ?? "Field Guide")
                     .font(.system(isCaption ? .title3 : .title2, design: .serif, weight: .semibold))
@@ -203,10 +202,14 @@ struct PageTitle: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isCaption ? .center : .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isHeader)
+        .environment(\.colorScheme, paperScheme)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityHint("Edits the title, place, date and tags.")
-        .simultaneousGesture(
+        .accessibilityAction { infoPage = model.currentPage }
+        // A tap and a swipe, never both: a button would also fire at the end of a short swipe.
+        .onTapGesture { infoPage = model.currentPage }
+        .gesture(
             DragGesture(minimumDistance: 20).onEnded { value in
                 guard value.translation.height > 40, value.translation.height > abs(value.translation.width) else { return }
                 onCloseNotebook()

@@ -145,22 +145,27 @@ struct LookCoverPainter {
         var field = context
         field.scaleBy(x: unit, y: unit)
         let depth = height / unit
+        // The title keeps its own space, and the picture is sized to what's left.
+        let titleHeight = studioTitleText.height
+        let titleBottom = (30 + titleHeight) / unit + 4
         switch theme {
         case .tide:
             // The sand holds the title, so it stays clear of the buttons.
-            let sand = clearHeight / unit - 40
-            fillCircle(field, 68, max(sand - 92, 14), 11, .color(Color(hex: 0xF0B45A)))
+            let sand = clearHeight / unit - max(40, (titleHeight + 40) / unit)
+            let step = min(17, max(sand, 0) / 6)
+            fillCircle(field, 68, max(sand - 5.4 * step, 3), min(11, step * 0.8), .color(Color(hex: 0xF0B45A)))
             for (i, hex) in [UInt32(0x2C6A82), 0x4A8D9C, 0x86B6B4, 0xD9DCC4, 0xF0E6CF].enumerated() {
-                let y = sand - CGFloat(4 - i) * 17
+                let y = sand - CGFloat(4 - i) * step
                 var wave = "M0 \(y)"
                 for _ in 0..<4 { wave += "q6.25 \(i % 2 == 0 ? -7 : 7) 12.5 0t12.5 0" }
                 fill(field, wave + "V\(max(depth, y))H0Z", .color(Color(hex: hex)))
             }
             studioTitle(bottom: clearHeight - 26)
         case .sundown:
-            let horizon = depth * 0.56
+            let horizon = max(depth * 0.56, min(titleBottom + 16, depth - 8))
+            let glow = min(1, max(horizon - titleBottom, 6) / 52)
             for (radius, hex) in [(52.0, UInt32(0xE88148)), (41, 0xF0A055), (30, 0xF6C36D), (19, 0xFCE5A8)] {
-                fillCircle(field, 50, horizon, radius, .color(Color(hex: hex)))
+                fillCircle(field, 50, horizon, radius * glow, .color(Color(hex: hex)))
             }
             field.fill(Path(CGRect(x: 0, y: horizon, width: 100, height: depth - horizon)), with: .color(Color(hex: 0x6D2740)))
             for (i, drop) in [8.0, 17, 28, 42].enumerated() {
@@ -171,8 +176,10 @@ struct LookCoverPainter {
             studioTitle(top: 30)
         case .openRoad:
             var land = field
-            land.translateBy(x: 0, y: depth - 186)
-            fillCircle(land, 78, 64, 8, .color(Color(hex: 0xFBF0D5)))
+            let squash = min(1, max(depth - titleBottom, 20) / 132)
+            fillCircle(field, 78, depth - 122 * squash, 8 * squash, .color(Color(hex: 0xFBF0D5)))
+            land.translateBy(x: 0, y: depth - 186 * squash)
+            land.scaleBy(x: 1, y: squash)
             fill(land, "M0 96Q30 66 58 88T100 78V186H0Z", .color(Color(hex: 0xC9803B)))
             fill(land, "M0 118Q34 92 100 112V186H0Z", .color(Color(hex: 0x7C5A34)))
             fill(land, "M0 140Q50 118 100 136V186H0Z", .color(Color(hex: 0x33432F)))
@@ -182,7 +189,7 @@ struct LookCoverPainter {
                         style: StrokeStyle(lineWidth: 1.3, dash: [4, 4]))
             studioTitle(top: 30)
         default:
-            paintBlocks(field, rows: max(Int((clearHeight / unit - 42) / 25), 2))
+            paintBlocks(field, rows: max(Int((clearHeight / unit - (titleHeight + 30) / unit) / 25), 1))
             studioTitle(bottom: clearHeight - 26)
         }
         texture(MaterialTexture.grain, opacity: 0.2)
@@ -227,8 +234,10 @@ struct LookCoverPainter {
         }
     }
 
+    private var studioTitleText: FittedTitle { fittedTitle(maxWidth: width - 56, maxSize: 44) }
+
     private func studioTitle(top: CGFloat? = nil, bottom: CGFloat? = nil) {
-        let text = fittedTitle(maxWidth: width - 56, maxSize: 44)
+        let text = studioTitleText
         let first = top ?? (bottom ?? height) - text.height
         for (index, line) in text.lines.enumerated() {
             context.draw(Text(line).font(theme.titleFont(size: text.size)).foregroundStyle(theme.coverInk),

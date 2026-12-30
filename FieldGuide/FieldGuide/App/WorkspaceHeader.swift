@@ -17,7 +17,9 @@ struct WorkspaceHeader: View {
     let onCloseNotebook: () -> Void
     let onStage: (TentStage) -> Void
 
-    @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var scaledButton: CGFloat = 44
+    /// Grows with the text size, up to what still fits half of the open phone.
+    private var buttonSize: CGFloat { min(scaledButton, 60) }
     @State private var isShowingCamera = false
     @State private var isShowingReference = false
     @State private var isShowingGestures = false
@@ -86,7 +88,24 @@ struct WorkspaceHeader: View {
     // MARK: Bars
 
     /// Under the left page of the open book: a small bar as wide as its buttons.
+    @ViewBuilder
     private var bookBar: some View {
+        if titleIsOnPage {
+            ViewThatFits(in: .horizontal) {
+                bookButtons(isCompact: false)
+                bookButtons(isCompact: true)
+                ScrollView(.horizontal, showsIndicators: false) { bookButtons(isCompact: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // The title shortens to fit.
+            bookButtons(isCompact: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Compact leaves out what's also in the More menu, or a swipe away.
+    private func bookButtons(isCompact: Bool) -> some View {
         HStack(spacing: 0) {
             libraryButton
             pageTurnButton(offset: -1)
@@ -102,23 +121,24 @@ struct WorkspaceHeader: View {
                 titleBlock
             }
             pageTurnButton(offset: 1)
-            Button {
-                model.newPage()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.title3)
-                    .frame(width: buttonSize, height: buttonSize)
-                    .contentShape(.rect)
+            if !isCompact {
+                Button {
+                    model.newPage()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.title3)
+                        .frame(width: buttonSize, height: buttonSize)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New page")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New page")
             gesturesButton
             moreMenu
         }
         .padding(.horizontal, look == .heirloom ? 0 : 6)
         .frame(maxHeight: .infinity)
         .lookBar(look, fill: look.bar)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var openBar: some View {
@@ -213,7 +233,8 @@ struct WorkspaceHeader: View {
         } label: {
             Image(systemName: "info.circle")
                 .font(.title3)
-                .frame(width: buttonSize * 0.8, height: buttonSize)
+                .frame(width: buttonSize, height: buttonSize)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Gestures")

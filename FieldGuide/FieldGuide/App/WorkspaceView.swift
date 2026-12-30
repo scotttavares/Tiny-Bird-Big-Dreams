@@ -76,8 +76,7 @@ struct WorkspaceView: View {
 
                 PageDecor(look: look, store: model.canvas, frames: frames, isBook: current.posture == .book)
 
-                PageTitle(model: model, look: look, onCloseNotebook: closeNotebook)
-                    .environment(\.colorScheme, titleScheme(isBook: current.posture == .book))
+                PageTitle(model: model, look: look, paperScheme: titleScheme(isBook: current.posture == .book), onCloseNotebook: closeNotebook)
                     .placed(in: frames.title, visible: frames.showsTitle)
 
                 ToolStrip(store: model.canvas, look: look) {
