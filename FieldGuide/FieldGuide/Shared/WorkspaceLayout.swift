@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// Where each part of the workspace goes for a posture. Pure geometry, unit-tested.
 ///
