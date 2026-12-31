@@ -49,10 +49,18 @@ shoot() {
   local udid="$1" posture="$2" name="$3" appearance="${4:-light}" extra="${5:-}"
   limit 90 xcrun simctl ui "$udid" appearance "$appearance" || true
   limit 30 xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
-  local launched
+  local launched ready container
+  ready="ready-$name-$RANDOM"
+  container="$(limit 60 xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data)" || container=""
   launched="$(limit 240 xcrun simctl launch "$udid" "$BUNDLE_ID" \
-    -FGInMemoryStore -FGSeedDemo -FGPostureOverride "$posture" $extra)" || { echo "launch failed for $name" >&2; return 1; }
-  # The first launch on a freshly booted simulator can take a while to draw its first frame.
+    -FGInMemoryStore -FGSeedDemo -FGPostureOverride "$posture" -FGReadyFile "$ready" $extra)" || { echo "launch failed for $name" >&2; return 1; }
+  # The first launch on a freshly booted simulator can take minutes to draw its first frame.
+  local waited=0
+  until [ -e "$container/Documents/$ready" ]; do
+    [ "$waited" -lt 120 ] || { echo "$name never came on screen" >&2; return 1; }
+    sleep 1; waited=$((waited + 1))
+  done
+  echo "$name on screen after $waited s"
   sleep "${SETTLE:-10}"
   # Simulator apps are processes on the Mac: a picture of the home screen means it quit.
   kill -0 "${launched##*: }" 2>/dev/null || { echo "the app quit before $name was taken" >&2; return 1; }
@@ -64,9 +72,8 @@ FAILED=""
 prepare "$PHONE"
 shoot "$PHONE" closed closed || FAILED="$FAILED closed"
 shoot "$PHONE" closed closed-open light -FGCoverOpen || FAILED="$FAILED closed-open"
-# Is a missing part of a drawing still being drawn, or never drawn? (Kept with the logs only.)
+# The presenting half of the phone is this narrow too. (Kept with the logs only.)
 mkdir -p "$OUT/checks"
-SETTLE=45 shoot "$PHONE" closed check-late light -FGCoverOpen || true
 shoot "$PHONE" tent check-tent || true
 mv "$SHOTS"/check-*.png "$OUT/checks/" 2>/dev/null || true
 shoot "$PHONE" closed closed-dark dark -FGCoverOpen || FAILED="$FAILED closed-dark"

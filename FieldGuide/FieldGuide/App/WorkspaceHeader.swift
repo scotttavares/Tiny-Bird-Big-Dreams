@@ -186,6 +186,13 @@ struct WorkspaceHeader: View {
     }
 
     private var tentBar: some View {
+        ViewThatFits(in: .horizontal) {
+            tentBar(returnTitle: "Return to draw")
+            tentBar(returnTitle: "Draw")
+        }
+    }
+
+    private func tentBar(returnTitle: LocalizedStringKey) -> some View {
         HStack(spacing: 12) {
             titleText
                 .padding(.leading, 8)
@@ -197,14 +204,17 @@ struct WorkspaceHeader: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
             Button(action: onReturnToDraw) {
-                Label("Return to draw", systemImage: "pencil.tip.crop.circle")
+                Label(returnTitle, systemImage: "pencil.tip.crop.circle")
                     .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize()
                     .padding(.horizontal, 14)
                     .frame(minHeight: buttonSize)
                     .foregroundStyle(look.onAccent.color)
             }
             .buttonStyle(.borderedProminent)
             .tint(look.accent.color)
+            .accessibilityLabel("Return to draw")
             .accessibilityHint("Leaves presentation mode so you can keep sketching.")
         }
     }
