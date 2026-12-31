@@ -25,7 +25,7 @@ struct RootView: View {
             appModel.bootstrap(seedDemo: ProcessInfo.processInfo.arguments.contains("-FGSeedDemo"))
             model = appModel
             updateCurtain()
-            await Self.reportReady { scenePhase == .active }
+            await Self.reportReady()
             if scenePhase == .active { await appLock.promptIfNeeded() }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -52,10 +52,10 @@ struct RootView: View {
     }
 
     /// Tells the screenshot script the app is on screen, so it never photographs a launch screen.
-    private static func reportReady(when isActive: () -> Bool) async {
+    private static func reportReady() async {
         #if DEBUG
         guard let name = UserDefaults.standard.string(forKey: "FGReadyFile") else { return }
-        while !isActive() {
+        while UIApplication.shared.applicationState != .active {
             guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
         }
         try? Data().write(to: URL.documentsDirectory.appending(path: name))
