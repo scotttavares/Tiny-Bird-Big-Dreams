@@ -36,11 +36,15 @@ struct DeskLayer: View {
     let size: CGSize
     let safeArea: EdgeInsets
     let ribbon: Color
+    /// A closed notebook lies on the bare desk.
+    let isBookOpen: Bool
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if look == .heirloom, frames.showsTools {
                 tray
+                    .opacity(isBookOpen ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3), value: isBookOpen)
             }
             if frames.showsReference {
                 sheet(Theme.paper, stacksRight: false)
@@ -52,6 +56,8 @@ struct DeskLayer: View {
                     .shadow(color: .black.opacity(0.25), radius: 1, x: 1, y: 1)
                     .frame(width: 13, height: 34)
                     .offset(x: frames.page.maxX - 52, y: frames.page.maxY - 12)
+                    .opacity(isBookOpen ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3), value: isBookOpen)
             }
             sheet(PagePaper.color(for: store.paperTint), stacksRight: true)
                 .placed(in: frames.page, visible: true)
@@ -178,6 +184,9 @@ struct PageTitle: View {
     let paperScheme: ColorScheme
     let onCloseNotebook: () -> Void
 
+    /// Room under a caption for Naturalist's ruled frame.
+    static let captionInset: CGFloat = 12
+
     @State private var infoPage: Page?
 
     var body: some View {
@@ -199,6 +208,8 @@ struct PageTitle: View {
             }
             .foregroundStyle(Theme.inkText)
             .padding(.horizontal, 18)
+            // Clear of the frame around the plate.
+            .padding(.bottom, isCaption ? PageTitle.captionInset : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isCaption ? .center : .leading)
             .contentShape(.rect)
         }

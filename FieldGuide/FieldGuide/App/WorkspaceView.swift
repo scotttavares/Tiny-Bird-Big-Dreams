@@ -44,7 +44,7 @@ struct WorkspaceView: View {
             headerHeight: headerHeight,
             toolHeight: toolHeight,
             title: look.titlePlacement,
-            titleHeight: titleHeight
+            titleHeight: titleHeight + (look.titlePlacement == .below ? PageTitle.captionInset : 0)
         )
         if stage != nil, current.posture == .tent {
             // This half holds the canvas above the controls; the other half faces the audience.
@@ -55,20 +55,27 @@ struct WorkspaceView: View {
         return frames
     }
 
+    /// In an open book the fold's shadow is as tall as the sheets, not the whole desk.
+    private func gutterRect(_ frames: WorkspaceFrames, posture: Posture) -> CGRect {
+        guard posture == .book else { return frames.gutter }
+        return CGRect(x: frames.gutter.minX, y: frames.leftSheet.minY, width: frames.gutter.width, height: frames.leftSheet.height)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let current = effective(size: proxy.size)
             let frames = frames(for: current, size: proxy.size)
+            let showsCover = isClosed || (current.posture == .closed && !coverOpen)
 
             ZStack(alignment: .topLeading) {
                 DeskLayer(look: look, store: model.canvas, frames: frames, size: proxy.size, safeArea: proxy.safeAreaInsets,
-                          ribbon: model.currentNotebook?.theme.accent ?? .brown)
+                          ribbon: model.currentNotebook?.theme.accent ?? .brown, isBookOpen: !showsCover)
 
                 LeftPage(model: model)
                     .placed(in: frames.reference, visible: frames.showsReference)
 
                 HingeGutter(axis: current.posture == .laptop ? .horizontal : .vertical)
-                    .placed(in: frames.gutter, visible: frames.showsGutter)
+                    .placed(in: gutterRect(frames, posture: current.posture), visible: frames.showsGutter)
 
                 CanvasPane(model: model, reduceMotion: reduceMotion, floatsUndo: look.floatsUndo || !frames.showsTools,
                            showsCorners: look != .naturalist)
@@ -82,7 +89,10 @@ struct WorkspaceView: View {
                 ToolStrip(store: model.canvas, look: look) {
                     isShowingStickers = true
                 }
-                .placed(in: frames.tools, visible: frames.showsTools)
+                // Heirloom's pens use the whole width of the tray.
+                .padding(.horizontal, look == .heirloom ? -10 : 0)
+                .placed(in: frames.tools, visible: frames.showsTools && !showsCover)
+                .animation(.easeOut(duration: 0.3), value: showsCover)
 
                 WorkspaceHeader(
                     model: model,
@@ -102,7 +112,7 @@ struct WorkspaceView: View {
                         .zIndex(1)
                 }
 
-                if isClosed || (current.posture == .closed && !coverOpen) {
+                if showsCover {
                     CoverScreen(model: model) {
                         coverOpen = true
                         isClosed = false
@@ -488,8 +498,9 @@ struct HingeGutter: View {
             endPoint: axis == .vertical ? .trailing : .bottom
         )
         .mask {
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
-                                   .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+            let fade = axis == .vertical ? 0.02 : 0.12
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: fade),
+                                   .init(color: .black, location: 1 - fade), .init(color: .clear, location: 1)],
                            startPoint: axis == .vertical ? .top : .leading, endPoint: axis == .vertical ? .bottom : .trailing)
         }
         .allowsHitTesting(false)

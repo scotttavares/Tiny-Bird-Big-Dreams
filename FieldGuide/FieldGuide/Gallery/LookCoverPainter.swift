@@ -48,7 +48,8 @@ struct LookCoverPainter {
             startPoint: .zero, endPoint: CGPoint(x: 24, y: 0)))
 
         let foil = GraphicsContext.Shading.linearGradient(Self.gold, startPoint: .zero, endPoint: CGPoint(x: width, y: height * 0.8))
-        let frame = CGRect(x: 40, y: 18, width: width - 58, height: height - 36)
+        // The frame ends above any buttons, rather than running behind them.
+        let frame = CGRect(x: 40, y: 18, width: width - 58, height: min(height - 36, clearHeight - 26))
         context.stroke(Path(roundedRect: frame, cornerRadius: 5), with: foil, lineWidth: 1.4)
 
         let middle = frame.midX
@@ -72,8 +73,10 @@ struct LookCoverPainter {
     }
 
     private func stampPeaks(_ art: GraphicsContext, _ gold: GraphicsContext.Shading) {
-        fillCircle(art, 66, 22, 10, gold)
-        fillCircle(art, 61.5, 19.5, 9, .color(theme.board))
+        // Cut out, not painted over, so the cloth shows through the dark of the moon.
+        var moon = art
+        moon.clip(to: Path(ellipseIn: CGRect(x: 52.5, y: 10.5, width: 18, height: 18)), options: .inverse)
+        fillCircle(moon, 66, 22, 10, gold)
         stroke(art, "M4 72L34 26L50 50L62 36L96 72Z", gold, 1.6)
         fill(art, "M34 26L25 40l5-2 3 5 4-6 6 3z M62 36l-6 8 4-1 3 4 3-4 4 1z", gold)
         for i in 0..<9 {

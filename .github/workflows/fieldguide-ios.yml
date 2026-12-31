@@ -77,4 +77,5 @@ jobs:
             FieldGuide/build/warnings.txt
             FieldGuide/build/FieldGuide.xcresult
             FieldGuide/screenshots
+            FieldGuide/build/checks
           if-no-files-found: ignore

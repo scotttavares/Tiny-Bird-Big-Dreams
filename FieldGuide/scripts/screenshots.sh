@@ -64,6 +64,11 @@ FAILED=""
 prepare "$PHONE"
 shoot "$PHONE" closed closed || FAILED="$FAILED closed"
 shoot "$PHONE" closed closed-open light -FGCoverOpen || FAILED="$FAILED closed-open"
+# Is a missing part of a drawing still being drawn, or never drawn? (Kept with the logs only.)
+mkdir -p "$OUT/checks"
+SETTLE=45 shoot "$PHONE" closed check-late light -FGCoverOpen || true
+shoot "$PHONE" tent check-tent || true
+mv "$SHOTS"/check-*.png "$OUT/checks/" 2>/dev/null || true
 shoot "$PHONE" closed closed-dark dark -FGCoverOpen || FAILED="$FAILED closed-dark"
 shoot "$PHONE" closed closed-studio light "-FGDemoCover tide" || FAILED="$FAILED closed-studio"
 shoot "$PHONE" closed closed-naturalist light "-FGDemoCover butterfly" || FAILED="$FAILED closed-naturalist"

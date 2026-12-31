@@ -26,6 +26,9 @@ struct ToolStrip: View {
         ViewThatFits(in: .horizontal) {
             strip(swatchCount: look == .heirloom ? 5 : 0)
             strip(swatchCount: 0)
+            if look == .heirloom {
+                strip(swatchCount: 0, penWidth: buttonSize * 0.86)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 strip(swatchCount: 0)
             }
@@ -39,10 +42,10 @@ struct ToolStrip: View {
         .accessibilityLabel("Drawing tools")
     }
 
-    private func strip(swatchCount: Int) -> some View {
+    private func strip(swatchCount: Int, penWidth: CGFloat? = nil) -> some View {
         HStack(spacing: 0) {
             if look == .heirloom {
-                pens
+                pens(width: penWidth ?? buttonSize)
             } else {
                 undoButtons
                 toolButton
@@ -139,17 +142,17 @@ struct ToolStrip: View {
     }
 
     /// Heirloom: tap a pen to pick it up, and tap it again (or hold it) for its ink and size.
-    private var pens: some View {
+    private func pens(width: CGFloat) -> some View {
         ForEach(CanvasStore.ToolKind.allCases) { kind in
             let isSelected = store.toolKind == kind && !store.isArranging
             Button {
                 if isSelected, kind != .eraser { openPanel = .tuning(kind) } else { store.toolKind = kind }
             } label: {
                 PenArt(kind: kind, ink: Color(uiColor: store.inkColor))
-                    .frame(width: 26, height: 64)
-                    .offset(y: isSelected ? -12 : 8)
+                    .frame(width: 26, height: 26 / 24 * PenArt.length)
+                    .offset(y: isSelected ? -16 : 4)
                     .animation(.snappy(duration: 0.2), value: isSelected)
-                    .frame(width: buttonSize, height: buttonSize + 12)
+                    .frame(width: width, height: buttonSize + 12, alignment: .top)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
