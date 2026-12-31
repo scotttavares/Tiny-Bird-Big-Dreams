@@ -172,7 +172,7 @@ final class FieldCanvasView: PKCanvasView {
         isApplyingViewport = true
         defer { isApplyingViewport = false }
 
-        let factor = min(max(store?.zoomFactor ?? 1, 1), 6)
+        let factor = min(max(store?.zoomFactor ?? 1, 1), 6) * (UserDefaults.standard.integer(forKey: "FGProbe") == 4 ? 1.03 : 1)
         minimumZoomScale = fit
         maximumZoomScale = fit * 6
         setZoomScale(fit * factor, animated: false)
@@ -208,6 +208,39 @@ final class FieldCanvasView: PKCanvasView {
         super.didMoveToWindow()
         fingerTap.view?.removeGestureRecognizer(fingerTap)
         window?.addGestureRecognizer(fingerTap)
+        guard window != nil else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self else { return }
+            self.dump("before")
+            switch UserDefaults.standard.integer(forKey: "FGProbe") {
+            case 1:
+                let kept = self.drawing
+                self.drawing = PKDrawing()
+                self.drawing = kept
+            case 2: self.restoreViewport()
+            case 5:
+                self.setZoomScale(self.zoomScale * 1.2, animated: false)
+                self.restoreViewport()
+            default: break
+            }
+            try? await Task.sleep(for: .seconds(2))
+            self.dump("after")
+        }
+    }
+
+    private func dump(_ name: String) {
+        var text = "bounds \(bounds) frame \(frame) zoom \(zoomScale) fit \(fitScale) content \(contentSize) inset \(contentInset) offset \(contentOffset) window \(String(describing: window?.bounds))\n"
+        func walk(_ view: UIView, _ depth: Int) {
+            text += String(repeating: "  ", count: depth) + "\(type(of: view)) frame \(view.frame) bounds \(view.bounds) hidden \(view.isHidden) alpha \(view.alpha) transform \(view.transform)\n"
+            for layer in view.layer.sublayers ?? [] where layer.delegate == nil {
+                text += String(repeating: "  ", count: depth + 1) + "layer \(type(of: layer)) frame \(layer.frame) hidden \(layer.isHidden)\n"
+            }
+            for child in view.subviews { walk(child, depth + 1) }
+        }
+        walk(self, 0)
+        let probe = UserDefaults.standard.integer(forKey: "FGProbe")
+        try? Data(text.utf8).write(to: URL.documentsDirectory.appending(path: "probe-\(probe)-\(name).txt"))
     }
 
     /// Two-finger tap undoes, three-finger tap redoes, a two-finger double-tap shows the whole

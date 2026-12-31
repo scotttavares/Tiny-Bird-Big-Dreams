@@ -94,7 +94,8 @@ enum WorkspaceLayout {
             // Single page: header, title and drawing as one sheet, tools.
             let header = CGRect(x: m, y: m, width: max(width - 2 * m, 0), height: headerHeight)
             let tools = CGRect(x: m, y: max(height - toolHeight - m, 0), width: header.width, height: toolHeight)
-            let room = CGRect(x: 8, y: header.maxY + m / 2, width: max(width - 16, 0), height: max(tools.minY - header.maxY - m, 0))
+            let side: CGFloat = UserDefaults.standard.integer(forKey: "FGProbe") == 6 ? 24 : 8
+            let room = CGRect(x: side, y: header.maxY + m / 2, width: max(width - 2 * side, 0), height: max(tools.minY - header.maxY - m, 0))
             let reference = CGRect(x: header.minX, y: header.minY, width: 0, height: header.height)
             let gutter = CGRect(x: width / 2, y: 0, width: 0, height: height)
 
@@ -109,7 +110,13 @@ enum WorkspaceLayout {
                               width: room.width, height: drawing.height + titleHeight)
             let isAbove = placement == .above
             let title = CGRect(x: page.minX, y: isAbove ? page.minY : page.maxY - titleHeight, width: page.width, height: titleHeight)
-            let canvas = CGRect(x: page.minX, y: isAbove ? title.maxY : page.minY, width: page.width, height: drawing.height)
+            var canvas = CGRect(x: page.minX, y: isAbove ? title.maxY : page.minY, width: page.width, height: drawing.height)
+            switch UserDefaults.standard.integer(forKey: "FGProbe") {
+            case 3: canvas = canvas.insetBy(dx: 0, dy: -40)
+            case 7: canvas = canvas.insetBy(dx: -4, dy: -4)
+            case 8: canvas = CGRect(x: canvas.minX, y: canvas.minY.rounded(), width: canvas.width, height: canvas.height.rounded(.up))
+            default: break
+            }
             return WorkspaceFrames(header: header, reference: reference, gutter: gutter, canvas: canvas, tools: tools,
                                    title: title, page: page,
                                    showsReference: false, showsGutter: false, showsTools: true, showsTitle: true)
