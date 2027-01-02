@@ -5,22 +5,42 @@ import SwiftUI
 struct SplashView: View {
     let onPlay: () -> Void
     @State private var wiggle = false
+    @State private var breathe = false
+    @State private var bob = false
 
     var body: some View {
         ZStack {
             GeometryReader { geo in
-                Image("splash_art")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-                    .accessibilityLabel("Pancake Tower friends cheering around a tall syrup pancake stack")
+                ZStack {
+                    // The painting breathes in and out very slowly.
+                    Image("splash_art")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .scaleEffect(breathe ? 1.045 : 1.0, anchor: .center)
+                        .clipped()
+                        .accessibilityLabel("Pancake Tower friends cheering around a tall syrup pancake stack")
+
+                    ForEach(SplashSparkle.all) { item in
+                        TwinkleView(item: item)
+                            .position(x: geo.size.width * item.x, y: geo.size.height * item.y)
+                    }
+                    ForEach(SplashFloater.all) { item in
+                        FloaterView(item: item, height: geo.size.height)
+                            .position(x: geo.size.width * item.x, y: geo.size.height * 0.5)
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
             }
             .ignoresSafeArea()
+            .allowsHitTesting(false)
 
             VStack(spacing: 0) {
                 LogoView(topSize: 52, bottomSize: 48, iconSize: 32, strokeWidth: 3.5)
                     .padding(.top, 24)
+                    .offset(y: bob ? -5 : 5)
+                    .rotationEffect(.degrees(bob ? -1.2 : 1.2))
                 Text("✨ The Great Breakfast Journey! ✨")
                     .font(.bubbly(14, .heavy))
                     .foregroundColor(Palette.berry)
@@ -30,6 +50,7 @@ struct SplashView: View {
                     .overlay(Capsule().stroke(Color.white, lineWidth: 2.5))
                     .shadow(color: Color(hex: 0x7B4A2D, opacity: 0.14), radius: 5, x: 0, y: 4)
                     .padding(.top, 10)
+                    .scaleEffect(bob ? 1.04 : 0.98)
 
                 Spacer()
 
@@ -41,14 +62,106 @@ struct SplashView: View {
                 }
                 .buttonStyle(DropButtonStyle())
                 .rotationEffect(.degrees(wiggle ? 2.4 : -2.4))
+                .scaleEffect(wiggle ? 1.05 : 0.97)
                 .padding(.bottom, 26)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                        wiggle = true
-                    }
-                }
             }
         }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                wiggle = true
+            }
+            withAnimation(.easeInOut(duration: 5.5).repeatForever(autoreverses: true)) {
+                breathe = true
+            }
+            withAnimation(.easeInOut(duration: 2.3).repeatForever(autoreverses: true)) {
+                bob = true
+            }
+        }
+    }
+}
+
+/// A sparkle that twinkles in place on the title screen.
+struct SplashSparkle: Identifiable {
+    let id: Int
+    let x: CGFloat
+    let y: CGFloat
+    let size: CGFloat
+    let duration: Double
+    let delay: Double
+
+    static let all: [SplashSparkle] = [
+        SplashSparkle(id: 0, x: 0.12, y: 0.30, size: 22, duration: 1.3, delay: 0.0),
+        SplashSparkle(id: 1, x: 0.86, y: 0.27, size: 26, duration: 1.7, delay: 0.5),
+        SplashSparkle(id: 2, x: 0.22, y: 0.44, size: 16, duration: 1.1, delay: 0.9),
+        SplashSparkle(id: 3, x: 0.78, y: 0.42, size: 18, duration: 1.5, delay: 0.2),
+        SplashSparkle(id: 4, x: 0.50, y: 0.33, size: 20, duration: 1.9, delay: 1.2),
+        SplashSparkle(id: 5, x: 0.92, y: 0.58, size: 15, duration: 1.2, delay: 0.7),
+        SplashSparkle(id: 6, x: 0.07, y: 0.60, size: 17, duration: 1.6, delay: 1.5),
+    ]
+}
+
+struct TwinkleView: View {
+    let item: SplashSparkle
+    @State private var lit = false
+
+    var body: some View {
+        Text("✨")
+            .font(.system(size: item.size))
+            .opacity(lit ? 1 : 0.1)
+            .scaleEffect(lit ? 1.2 : 0.5)
+            .rotationEffect(.degrees(lit ? 18 : -18))
+            .onAppear {
+                withAnimation(.easeInOut(duration: item.duration)
+                    .repeatForever(autoreverses: true)
+                    .delay(item.delay)) {
+                    lit = true
+                }
+            }
+    }
+}
+
+/// A heart, star or strawberry that drifts up the title screen over and over.
+struct SplashFloater: Identifiable {
+    let id: Int
+    let emoji: String
+    let x: CGFloat
+    let size: CGFloat
+    let duration: Double
+    let delay: Double
+    let sway: CGFloat
+
+    static let all: [SplashFloater] = [
+        SplashFloater(id: 0, emoji: "💗", x: 0.10, size: 22, duration: 7.0, delay: 0.0, sway: 14),
+        SplashFloater(id: 1, emoji: "⭐", x: 0.30, size: 18, duration: 8.5, delay: 2.2, sway: -12),
+        SplashFloater(id: 2, emoji: "🍓", x: 0.52, size: 20, duration: 9.0, delay: 4.0, sway: 10),
+        SplashFloater(id: 3, emoji: "💛", x: 0.72, size: 18, duration: 7.5, delay: 1.1, sway: -16),
+        SplashFloater(id: 4, emoji: "💗", x: 0.90, size: 24, duration: 8.0, delay: 3.1, sway: 12),
+        SplashFloater(id: 5, emoji: "🧈", x: 0.40, size: 16, duration: 10.0, delay: 5.5, sway: -10),
+    ]
+}
+
+struct FloaterView: View {
+    let item: SplashFloater
+    let height: CGFloat
+    @State private var risen = false
+    @State private var swung = false
+
+    var body: some View {
+        Text(item.emoji)
+            .font(.system(size: item.size))
+            .opacity(risen ? 0 : 0.9)
+            .offset(x: swung ? item.sway : -item.sway,
+                    y: risen ? -height * 0.62 : height * 0.56)
+            .onAppear {
+                withAnimation(.linear(duration: item.duration)
+                    .repeatForever(autoreverses: false)
+                    .delay(item.delay)) {
+                    risen = true
+                }
+                withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+                    swung = true
+                }
+            }
     }
 }
 

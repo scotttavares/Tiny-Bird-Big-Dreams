@@ -44,7 +44,12 @@ final class PancakeScene: SKScene {
         var vrot: CGFloat
         var held: Held
         var missed: Bool
+        /// How far off the top pancake's middle the drop was aimed, measured at the tap.
+        var aimDx: CGFloat
     }
+
+    /// The pancake hangs a little left of the spatula's handle; drops start where it is drawn.
+    private static let heldOffsetX: CGFloat = -16
 
     private struct Piece {
         var layer: Layer
@@ -529,9 +534,13 @@ final class PancakeScene: SKScene {
         guard let store = store, store.phase == .playing, falling == nil,
               spatulaCooldown <= 0, let holding = held else { return }
         Sound.shared.drop()
-        falling = Falling(x: spatulaX, y: spatulaScreenY() - 6, vy: 1.5, rot: 0,
+        // The drop is judged by what was on screen at the tap: where the pancake was drawn
+        // against where the top of the tower was drawn at that moment.
+        let dropX = spatulaX + PancakeScene.heldOffsetX
+        let aim = stack.isEmpty ? 0 : dropX - stackScreenX(stack.count - 1)
+        falling = Falling(x: dropX, y: spatulaScreenY() - 6, vy: 1.5, rot: 0,
                           vrot: (CGFloat.random(in: 0...1) - 0.5) * 0.03,
-                          held: holding, missed: false)
+                          held: holding, missed: false, aimDx: aim)
         held = nil
         spatulaFlick = 1
         spatulaCooldown = 18
@@ -633,13 +642,16 @@ final class PancakeScene: SKScene {
         }
 
         if store.phase == .playing {
+            // The pancake, not the handle, sweeps evenly either side of the middle.
             let margin: CGFloat = 84
+            let low = margin - PancakeScene.heldOffsetX
+            let high = vw - margin - PancakeScene.heldOffsetX
             spatulaX += spatulaDir * spatulaSpeed * f
-            if spatulaX < margin {
-                spatulaX = margin
+            if spatulaX < low {
+                spatulaX = low
                 spatulaDir = 1
-            } else if spatulaX > vw - margin {
-                spatulaX = vw - margin
+            } else if spatulaX > high {
+                spatulaX = high
                 spatulaDir = -1
             }
             if spatulaFlick > 0 { spatulaFlick = max(0, spatulaFlick - 0.12 * f) }
@@ -678,8 +690,12 @@ final class PancakeScene: SKScene {
         let topScreenY = (layerY(topIdx) + cameraY) - Rules.pancakeHeight * 0.78
         let topScreenX = stackScreenX(topIdx)
 
+        // The tower sways while the pancake falls; the pancake drifts with it so that it
+        // comes down where it was aimed.
+        if !fall.missed { fall.x = topScreenX + fall.aimDx }
+
         if !fall.missed && fall.vy > 0 && fall.y >= topScreenY {
-            let dx = fall.x - topScreenX
+            let dx = fall.aimDx
             let outcome = Rules.landing(dx: dx, topWidth: topWidth)
             if outcome == .miss {
                 fall.missed = true
@@ -714,7 +730,7 @@ final class PancakeScene: SKScene {
         let prevCom = comOffset
 
         stack.append(makeLayer(
-            offsetX: top.offsetX + dx * Rules.offsetCarry,
+            offsetX: top.offsetX + dx * Rules.carry(perfect: perfect),
             lift: top.lift + Rules.layerStep,
             w: fall.held.w,
             squash: 0.68,
@@ -1071,7 +1087,7 @@ final class PancakeScene: SKScene {
             if let holding = held {
                 let drape = 0.28 + CGFloat(sin(clock * 1000 / 160)) * 0.12
                 heldNode.isHidden = false
-                heldNode.position = pt(spatulaX - 16, sy - 4 - spatulaFlick * 10)
+                heldNode.position = pt(spatulaX + PancakeScene.heldOffsetX, sy - 4 - spatulaFlick * 10)
                 heldNode.apply(width: holding.w, isTop: false,
                                flavor: holding.special != nil ? goldenTexture : flavorTexture,
                                crownTexture: crownTexture, showPeek: false, special: holding.special,

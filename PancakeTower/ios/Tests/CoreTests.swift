@@ -17,9 +17,9 @@ final class CoreTests: XCTestCase {
     }
 
     func testOneOverhangingPancakeRatio() {
-        // One pancake 30 pt right of the base: limit is 186 * 0.24 * (1 - 0.03).
+        // One pancake 30 pt right of the base: limit is 186 * 0.30 * (1 - 0.03).
         let st = Rules.stability(offsets: [0, 30], widths: [186, 186])
-        let limit: CGFloat = 186 * 0.24 * 0.97
+        let limit: CGFloat = 186 * 0.30 * 0.97
         XCTAssertEqual(st.worstRatio, 30 / limit, accuracy: 0.0001)
         XCTAssertEqual(st.pivotIdx, 1)
         XCTAssertEqual(st.leanDir, 1)
@@ -39,7 +39,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testToppleThresholds() {
-        let limit: CGFloat = 186 * 0.24 * 0.97
+        let limit: CGFloat = 186 * 0.30 * 0.97
         let near = Rules.stability(offsets: [0, limit * 0.8], widths: [186, 186])
         XCTAssertFalse(Rules.topples(near, layers: 2, mode: .story))
         XCTAssertTrue(Rules.topples(near, layers: 2, mode: .precision))
@@ -52,8 +52,8 @@ final class CoreTests: XCTestCase {
     }
 
     func testOverhangRule() {
-        XCTAssertFalse(Rules.overhangs(dx: 45, topWidth: 186, mode: .story))   // 0.27 * 186 = 50.2
-        XCTAssertTrue(Rules.overhangs(dx: 52, topWidth: 186, mode: .story))
+        XCTAssertFalse(Rules.overhangs(dx: 62, topWidth: 186, mode: .story))   // only Precision has the rule
+        XCTAssertFalse(Rules.overhangs(dx: 30, topWidth: 186, mode: .precision))
         XCTAssertTrue(Rules.overhangs(dx: -45, topWidth: 186, mode: .precision)) // 0.21 * 186 = 39.1
         XCTAssertFalse(Rules.overhangs(dx: 90, topWidth: 186, mode: .zen))
     }

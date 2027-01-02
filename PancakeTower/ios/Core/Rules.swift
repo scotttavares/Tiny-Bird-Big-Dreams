@@ -31,6 +31,15 @@ enum Rules {
     static let perfectWindow: CGFloat = 15
     /// How much of a landing's sideways miss the new pancake keeps.
     static let offsetCarry: CGFloat = 0.92
+    /// A perfect landing settles closer to the middle.
+    static let perfectCarry: CGFloat = 0.5
+    /// Share of a pancake's width that the weight above it may hang over before it tips.
+    /// Just under the landing tolerance, so one landed pancake alone rarely tips the stack.
+    static let jointLimit: CGFloat = 0.30
+
+    static func carry(perfect: Bool) -> CGFloat {
+        perfect ? perfectCarry : offsetCarry
+    }
 
     // MARK: Balance
 
@@ -54,7 +63,7 @@ enum Rules {
             let diff = sum / CGFloat(count) - offsets[k]
             // The safe overhang shrinks gently as more weight rests on this joint.
             let weightFactor = max(0.72, 1 - CGFloat(count) * 0.03)
-            let safeLimit = widths[k] * 0.24 * weightFactor
+            let safeLimit = widths[k] * jointLimit * weightFactor
             let ratio = abs(diff) / safeLimit
             if ratio > result.worstRatio {
                 result.worstRatio = ratio
@@ -76,10 +85,11 @@ enum Rules {
         return stability.worstRatio >= toppleThreshold(mode)
     }
 
-    /// A pancake that lands hanging too far over the edge tips the stack straight away.
+    /// In Precision a pancake that lands hanging too far over the edge tips the stack
+    /// straight away. The other modes leave it to the balance of the whole stack.
     static func overhangs(dx: CGFloat, topWidth: CGFloat, mode: GameMode) -> Bool {
-        guard mode != .zen else { return false }
-        return abs(dx) > topWidth * (mode == .precision ? 0.21 : 0.27)
+        guard mode == .precision else { return false }
+        return abs(dx) > topWidth * 0.21
     }
 
     // MARK: Landing
