@@ -616,7 +616,8 @@ workflows:
   pancaketower-android:
     name: Pancake Tower Android → APK + app bundle
     max_build_duration: 45
-    instance_type: linux_x2
+    # The free plan only offers the Mac mini.
+    instance_type: mac_mini_m2
     working_directory: PancakeTower/android
     triggering:
       events:
