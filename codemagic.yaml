@@ -536,3 +536,116 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
+
+  # Pancake Tower, iOS (Swift + SpriteKit). Same signing as the other apps.
+  # Before the first upload, create the app in App Store Connect with bundle id
+  # com.tinybirdbigdreams.pancaketower.
+  pancaketower-testflight:
+    name: Pancake Tower iOS → TestFlight
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    working_directory: PancakeTower/ios
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'claude/*'
+          include: true
+          source: true
+    when:
+      changeset:
+        includes:
+          - 'PancakeTower/ios/**'
+    integrations:
+      app_store_connect: Orbit ASC API key
+    environment:
+      groups:
+        - orbit_signing
+      vars:
+        BUNDLE_ID: "com.tinybirdbigdreams.pancaketower"
+        XCODE_PROJECT: "PancakeTower.xcodeproj"
+        XCODE_SCHEME: "PancakeTower"
+      xcode: 27.1
+    scripts:
+      - name: Generate the Xcode project (XcodeGen)
+        script: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Set up code signing (persistent cert from CERTIFICATE_PRIVATE_KEY)
+        script: |
+          set -e
+          if [ -z "$CERTIFICATE_PRIVATE_KEY" ]; then
+            echo "❌ CERTIFICATE_PRIVATE_KEY is not set (Secure var in group orbit_signing)."
+            exit 1
+          fi
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --certificate-key @env:CERTIFICATE_PRIVATE_KEY \
+            --create
+          keychain add-certificates
+          xcode-project use-profiles --project "$XCODE_PROJECT"
+      - name: Build IPA
+        script: |
+          # Codemagic's per-app build counter keeps every upload's build number unique.
+          BUILD="${PROJECT_BUILD_NUMBER:-$BUILD_NUMBER}"
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD" || {
+              # Codemagic hides xcodebuild's output; show what went wrong.
+              grep -h -E "error:|Provisioning profile|requires a provisioning" /tmp/xcodebuild_logs/*.log | sort -u | head -60
+              exit 1
+            }
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - build/ios/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+
+  # Pancake Tower, Android (Flutter). Builds an APK to install on a phone and an
+  # app bundle for Google Play.
+  #
+  # Until an upload keystore is added, both are signed with the debug key: fine
+  # for trying the APK on your own phone, not accepted by Google Play. To sign
+  # for Play: Codemagic → Team settings → Code signing identities → Android
+  # keystores, upload a keystore with the reference name pancaketower_keystore,
+  # then uncomment the android_signing lines below.
+  pancaketower-android:
+    name: Pancake Tower Android → APK + app bundle
+    max_build_duration: 45
+    instance_type: linux_x2
+    working_directory: PancakeTower/android
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'claude/*'
+          include: true
+          source: true
+    when:
+      changeset:
+        includes:
+          - 'PancakeTower/android/**'
+    environment:
+      # android_signing:
+      #   - pancaketower_keystore
+      flutter: stable
+      java: 17
+    scripts:
+      - name: Get packages
+        script: flutter pub get
+      - name: Check and test
+        script: |
+          flutter analyze
+          flutter test
+      - name: Build APK and app bundle
+        script: |
+          BUILD="${PROJECT_BUILD_NUMBER:-$BUILD_NUMBER}"
+          flutter build apk --release --build-number="$BUILD"
+          flutter build appbundle --release --build-number="$BUILD"
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+      - build/app/outputs/bundle/release/*.aab
