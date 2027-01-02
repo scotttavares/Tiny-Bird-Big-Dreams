@@ -29,8 +29,6 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var overlay: Overlay?
-    /// True when the open pop-up paused a running game and should start it again on closing.
-    @State private var resumeOnClose = false
     @State private var showSplash = true
 
     var body: some View {
@@ -69,7 +67,6 @@ struct ContentView: View {
             } else if store.phase == .playing {
                 // Leaving the app mid-game pauses it.
                 store.phase = .paused
-                resumeOnClose = false
                 overlay = .pause
             }
         }
@@ -100,12 +97,7 @@ struct ContentView: View {
                 .padding(.top, 22)
             }
             Spacer(minLength: 0)
-            BottomBar(
-                onDrop: { store.scene.drop() },
-                onShop: { open(.shop) },
-                onMap: { open(.map) },
-                onBoard: { open(.board) },
-                onMute: { store.toggleMute() })
+            BottomBar(onDrop: { store.scene.drop() })
         }
     }
 
@@ -116,7 +108,11 @@ struct ContentView: View {
         if let overlay = overlay {
             switch overlay {
             case .pause:
-                PauseCard(onResume: resume, onModes: showModes, onRestart: restart)
+                PauseCard(onResume: resume, onModes: showModes, onRestart: restart,
+                          onMap: { open(.map) },
+                          onShop: { open(.shop) },
+                          onBoard: { open(.board) },
+                          onMute: { store.toggleMute() })
             case .shop:
                 ShopCard(onClose: close)
             case .map:
@@ -147,28 +143,22 @@ struct ContentView: View {
         store.phase = .playing
     }
 
-    /// Opens a pop-up from a running game, pausing it meanwhile.
+    /// Opens a pop-up from the Take a Break card; the game stays paused.
     private func open(_ target: Overlay) {
-        guard store.phase == .playing, overlay == nil else { return }
+        guard overlay == .pause else { return }
         Sound.shared.click()
-        resumeOnClose = true
-        store.phase = .paused
         overlay = target
     }
 
+    /// Closing a pop-up goes back to the Take a Break card.
     private func close() {
         Sound.shared.click()
-        overlay = nil
-        if resumeOnClose && store.phase == .paused {
-            store.phase = .playing
-        }
-        resumeOnClose = false
+        overlay = .pause
     }
 
     private func pause() {
         guard store.phase == .playing, overlay == nil else { return }
         Sound.shared.click()
-        resumeOnClose = false
         store.phase = .paused
         overlay = .pause
     }
@@ -209,7 +199,6 @@ struct ContentView: View {
 
     private func startFresh() {
         overlay = nil
-        resumeOnClose = false
         store.scene.resetGame()
         store.phase = .playing
     }

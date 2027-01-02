@@ -53,9 +53,14 @@ struct SplashView: View {
 }
 
 struct PauseCard: View {
+    @EnvironmentObject var store: GameStore
     let onResume: () -> Void
     let onModes: () -> Void
     let onRestart: () -> Void
+    let onMap: () -> Void
+    let onShop: () -> Void
+    let onBoard: () -> Void
+    let onMute: () -> Void
 
     var body: some View {
         ModalCard {
@@ -65,7 +70,15 @@ struct PauseCard: View {
                 .foregroundColor(Palette.cocoaSoft)
                 .multilineTextAlignment(.center)
                 .padding(.top, 6)
-                .padding(.bottom, 16)
+                .padding(.bottom, 14)
+            HStack(alignment: .top, spacing: 0) {
+                tile("🗺️", "Journey", 0xD5F5FF, 0x8BD8FA, onMap)
+                tile("🛍️", "Shop", 0xFFF3BF, 0xFFD670, onShop)
+                tile("🏆", "Trophies", 0xFFE8A3, 0xFFB84D, onBoard)
+                tile(store.save.muted ? "🔇" : "🔊", store.save.muted ? "Sound off" : "Sound on",
+                     0xFFFDF5, 0xFFE9D6, onMute)
+            }
+            .padding(.bottom, 18)
             VStack(spacing: 15) {
                 Button("RESUME ▶", action: onResume)
                     .buttonStyle(ChunkyButtonStyle(kind: .pink))
@@ -76,6 +89,19 @@ struct PauseCard: View {
             }
             .padding(.bottom, 5)
         }
+    }
+
+    private func tile(_ emoji: String, _ label: String, _ top: UInt32, _ bottom: UInt32,
+                      _ action: @escaping () -> Void) -> some View {
+        VStack(spacing: 5) {
+            ChipButton(emoji: emoji, label: label, top: top, bottom: bottom, action: action)
+            Text(label)
+                .font(.bubbly(12, .heavy))
+                .foregroundColor(Palette.cocoaSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

@@ -235,42 +235,22 @@ struct DropButtonStyle: ButtonStyle {
     }
 }
 
-/// DROP! in the middle, map and shop on the left, scoreboard and sound on the right.
+/// The DROP! button. The map, shop, scoreboard and sound live on the Take a Break card.
 struct BottomBar: View {
-    @EnvironmentObject var store: GameStore
     let onDrop: () -> Void
-    let onShop: () -> Void
-    let onMap: () -> Void
-    let onBoard: () -> Void
-    let onMute: () -> Void
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Button(action: onDrop) {
-                HStack(spacing: 10) {
-                    Text("DROP!")
-                        .font(.bubbly(32, .heavy))
-                        .foregroundColor(.white)
-                        .shadow(color: Color(hex: 0xA82A52, opacity: 0.45), radius: 0, x: 0, y: 3)
-                    Text("🥞").font(.system(size: 28))
-                }
-            }
-            .buttonStyle(DropButtonStyle())
-            .accessibilityLabel("Drop pancake")
-
-            HStack(alignment: .bottom) {
-                VStack(spacing: 8) {
-                    ChipButton(emoji: "🗺️", label: "Breakfast Story Path", top: 0xD5F5FF, bottom: 0x8BD8FA, action: onMap)
-                    ChipButton(emoji: "🛍️", label: "Kitchen Star Shop", top: 0xFFF3BF, bottom: 0xFFD670, action: onShop)
-                }
-                Spacer()
-                VStack(spacing: 8) {
-                    ChipButton(emoji: "🏆", label: "Leaderboard", top: 0xFFE8A3, bottom: 0xFFB84D, action: onBoard)
-                    ChipButton(emoji: store.save.muted ? "🔇" : "🔊", label: "Toggle sound",
-                               top: 0xFFFDF5, bottom: 0xFFFDF5, action: onMute)
-                }
+        Button(action: onDrop) {
+            HStack(spacing: 10) {
+                Text("DROP!")
+                    .font(.bubbly(32, .heavy))
+                    .foregroundColor(.white)
+                    .shadow(color: Color(hex: 0xA82A52, opacity: 0.45), radius: 0, x: 0, y: 3)
+                Text("🥞").font(.system(size: 28))
             }
         }
+        .buttonStyle(DropButtonStyle())
+        .accessibilityLabel("Drop pancake")
         .padding(.horizontal, 14)
         .padding(.bottom, 12)
     }
